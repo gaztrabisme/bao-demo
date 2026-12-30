@@ -322,9 +322,11 @@ void main(){
     vec2 u = (m - uFieldBox.xy) / uFieldBox.zw, half_ = uFieldBox.zw * .5, b = abs(m - uFieldBox.xy - half_) - half_ + 3.2;
     float in_ = length(max(b, 0.)) + min(max(b.x, b.y), 0.) - 3.2; in_ += (N(m * 34.).b - .5) * .5; float soft = smoothstep(.0, -3.2, in_); soft *= soft; in_ = smoothstep(-.05, -1.9, in_);
     if (in_ > 0.) {
-      vec2 e = 1. / uFieldBox.zw * .11; vec2 f = smoothField(u).rg;
+      // the slope is taken over a degree and a half, more than one square of the forecast: taken closer, the light would turn
+      // over all at once along the lines of that grid
+      vec2 e = .75 / uFieldBox.zw, f = smoothField(u).rg, gx = (smoothField(u + vec2(e.x, 0.)).rg - smoothField(u - vec2(e.x, 0.)).rg) / 1.5, gy = (smoothField(u + vec2(0., e.y)).rg - smoothField(u - vec2(0., e.y)).rg) / 1.5;
       if (uOn.y > .004) { // the hollow: coats of lacquer cut away step by step, lit from one side
-        vec2 g = vec2(smoothField(u + vec2(e.x, 0.)).r - smoothField(u - vec2(e.x, 0.)).r, smoothField(u + vec2(0., e.y)).r - smoothField(u - vec2(0., e.y)).r) / .22; // hPa in a degree
+        vec2 g = vec2(gx.r, gy.r); g /= sqrt(1. + dot(g, g) / 200.); // hPa in a degree
         float low = clamp((1011. - 1000. - f.x) / 42., 0., 1.); low = sqrt(low);
         vec3 nrm = normalize(vec3(-g * .17, 1.)); float light = dot(nrm, normalize(vec3(uSun.xy, 1.05))) / .72; // a bowl much deeper than it is, lit by the light of the page
         vec3 coat = mix(vec3(.060, .190, .165), vec3(.150, .185, .120), smoothstep(.10, .42, low));
@@ -347,7 +349,7 @@ void main(){
         float mist = .5 * N(q * 2.1 + vec2(uClock * 1.3, uClock * .5)).b + .5 * N(q * 5. - vec2(uClock * 1.1, -uClock * .9)).b;
         v *= .80 + .40 * mist; vec3 veil = mix(vec3(.50, .285, .085), vec3(.955, .840, .610), smoothstep(.12, .95, v));
         float dust = smoothstep(.70, .90, N(m * exp2(k) * .8).r) * v * .20;
-        veil *= .72 + .28 * smoothstep(-.12, .16, dot(vec2(f.y - smoothField(u + vec2(e.x, 0.)).g, f.y - smoothField(u + vec2(0., e.y)).g), uSun.xy));   // a sheet with a little thickness
+        float tilt = -dot(vec2(gx.g, gy.g), uSun.xy); veil *= .90 + .10 * tilt / (2.5 + abs(tilt));   // a sheet with a little thickness, never a fold
         col = mix(col, veil, clamp(v * .76 + dust, 0., .88) * mix(soft, in_, .35) * uOn.z); col = mix(col, vec3(.95, .74, .36), edge2 * .80 * uOn.z);
       }
     }
