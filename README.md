@@ -1,6 +1,6 @@
 # Bão có tới nhà mình không? (demo)
 
-*Is the storm coming to my home?* A Vietnamese page meant to give an older reader the answer at a glance: one screen, one sentence, a moving map.
+*Is the storm coming to my home?* One living map of Vietnam and its sea. The answer in one sentence first; then the wind over five days; then all 64 trial runs, storm paths and air pressure. Everything happens in the same frame.
 
 **Open it: https://gaztrabisme.github.io/bao-demo/**
 
@@ -12,7 +12,7 @@
 
 ## Situations
 
-Use the menu at the top, or a link. Until you choose a home, the first one shows the whole country and the others open on Hải Phòng (strong wind: always Khánh Hòa).
+Use the menu at the top, or a link. The page opens on Hải Phòng (strong wind: Khánh Hòa); tap the name of the place to change it.
 
 | Link | What it shows |
 |---|---|

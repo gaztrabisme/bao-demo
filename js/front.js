@@ -1,4 +1,4 @@
-// The first screen: one sentence over the painting, understood in five seconds (SPEC section 11).
+// The first screen: one sentence over the painting, understood in five seconds.
 import { h } from './dom.js';
 import { W, vn, bind, gap } from './words.js';
 import { svg, path } from './pen.js';
