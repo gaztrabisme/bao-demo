@@ -25,7 +25,9 @@ const TONES = { likely: [18, 8, 5], possible: [18, 8, 5], stale: [38, 35, 32], d
 const toneOf = (s) => TONES[s] ?? [12, 58, 46];
 const good = (a) => a && a.state !== 'stale' && a.state !== 'down';
 
-const S = { place: placeById(store.get('noi')) ? store.get('noi') : null, depth: 0, pick: false, run: null, layer: 0, hour: null, answer: null, runs: null, map: null, playing: false,
+let under = null; // the fourth depth (deep.js), fetched when it is asked for
+let opening = null;
+const S = { stop: 1, trail: [], place: placeById(store.get('noi')) ? store.get('noi') : null, depth: 0, pick: false, run: null, layer: 0, hour: null, answer: null, runs: null, map: null, playing: false,
   picking: 'home', other: null, count: null, up: false, panel: null };
 let ticket = 0;
 let waiting = 0; // changes whose numbers are still on the way
@@ -46,8 +48,11 @@ const sign = (d) => { const s = svg('0 0 24 24', 'sign'); s.append(...d.map((x) 
 const GO = ['M7 4.5v15l12.5-7.5z'];
 const STOP = ['M6 5h4.2v14H6z', 'M13.8 5H18v14h-4.2z'];
 
+const UNDER = 'Hậu trường';
 const dial = h('div', { class: 'dial', test: 'depth', role: 'group', 'aria-label': C.depth_label }, h('i', { 'aria-hidden': 'true' }),
-  C.depth.map((name, d) => h('button', { type: 'button', test: `depth-${d}`, 'aria-pressed': 'false', onclick: () => go({ depth: d, pick: false }) }, name)));
+  [...C.depth, UNDER].map((name, d) => h('button', { type: 'button', test: `depth-${d}`, 'aria-pressed': 'false', onclick: () => go({ depth: d, pick: false }) }, name)));
+dial.classList.add('four');
+for (const pointed of ['pointerenter', 'focus', 'pointerdown']) dial.querySelector('[data-test="depth-3"]').addEventListener(pointed, () => openUnder().then(() => under?.prepare())); // nothing of it is loaded before its key is pointed at
 const pause = h('button', { type: 'button', test: 'pause', onclick: () => { clock.toggle(); label(); } });
 const label = () => { pause.replaceChildren(sign(clock.paused ? GO : STOP)); pause.setAttribute('aria-label', clock.paused ? W.play : W.pause); pause.hidden = clock.calm; };
 clock.onChange(label);
@@ -146,7 +151,7 @@ function sayFacts(a) {
     t.after && h('p', {}, bind(t.after)),
     has && h('p', { class: 'fine' }, C.wind_unit, ' ', C.real_wind_note),
     !good(a) && t.official && h('p', {}, t.official)));
-  howBox.replaceChildren(...howText(a.province ? a : null).map((x) => h('p', {}, x)), h('p', {}, C.source), h('a', { class: 'link', href: `/hau-truong/${location.search}` }, W.toAdvanced));
+  howBox.replaceChildren(...howText(a.province ? a : null).map((x) => h('p', {}, x)), h('p', {}, C.source), h('button', { type: 'button', class: 'link', onclick: () => go({ depth: 3, pick: false }) }, W.toAdvanced));
 }
 const force = (v) => { const n = [0.3, 1.6, 3.4, 5.5, 8, 10.8, 13.9, 17.2].filter((x) => v >= x).length; return n >= 8 ? `cấp${NB}8${NB}trở${NB}lên` : `cấp${NB}${n} (${fmt.unit(v, 1, 'm/s')})`; };
 function runWords(k) {
@@ -166,7 +171,7 @@ function sayRun() {
   fit();
 }
 function sayMap() { // what the map shows, in one line, with the key of its colours
-  const ownRun = S.layer === 1 && S.run !== null;
+  const ownRun = layerNow() === 1 && S.run !== null;
   const flat = scene.weak || scene.skyFailed; // the older painting, with its own colours and no gold line
   const key = S.layer === 1 ? (flat ? ['992', `1014${NB}hPa`] : ['970', `1010${NB}hPa`]) : S.layer === 2 ? ['0', `${flat ? 6 : 10}${NB}hPa`] : null;
   const clouds = !flat && scene.kind === 'wind' && scene.stormy;
@@ -190,7 +195,9 @@ function whole(roll, room, least = 0) {
   }
   return Math.ceil(end || room);
 }
+const sheets = [facts, deep];
 function fit() {
+  if (S.depth === 3) { if (!S.pick) under?.fit(); return; }
   const el = S.depth === 1 ? facts : S.depth === 2 ? deep : null;
   if (!el || S.pick) return;
   const roll = el.querySelector('.roll');
@@ -209,13 +216,13 @@ function fit() {
   const first = Math.max(whole(roll, 1, 1), el === deep ? 34 * (Number(root.dataset.size) > 1 ? 1.2 : 1) : 0); // room for two lines, so that the chart stands still
   const bare = 'bare' in root.dataset;
   const peek = bare ? whole(roll, 200, 1) + chrome + 8 : Math.max(first + chrome + 4, Math.min(200, Math.floor(hi - labelHigh() - hi * (hi < 740 ? 0.392 : 0.43) - head_ - 10 - box.offsetHeight - foot)));
-  if (peek !== peeked) { peeked = peek; root.style.setProperty('--peek', `${peek}px`); if (ready && !placing) queueMicrotask(() => place_()); }
+  setPeek(peek);
   const room = hi - labelHigh() - 60 - foot - chrome - 10 - head_ - 8;
   const h_ = S.up ? whole(roll, room, 1) : whole(roll, peek - chrome - 2, 1);
   roll.style.height = `${h_}px`;
   el.classList.toggle('more', roll.scrollHeight > h_ + 6);
   const height = Math.max(h_ + chrome + 10, peek + box.offsetHeight); // drawn up, it covers the whole chart, never half of it
-  for (const e of [facts, deep]) e.style.setProperty('--sheet', S.up && e === el ? `${height}px` : 'var(--peek)');
+  for (const e of sheets) e.style.setProperty('--sheet', S.up && e === el ? `${height}px` : 'var(--peek)');
   lift(S.up ? height : 0, head_);
 }
 // The place and its answer ride on top of the sheet: the name can be tapped however high the sheet stands.
@@ -224,6 +231,7 @@ function lift(height, head_ = Math.max(say.offsetHeight, S.other ? other.offsetH
   root.style.setProperty('--lift', `${-up}px`);
   root.style.setProperty('--cover', `${up ? -head_ - 10 : 0}px`);
 }
+function setPeek(peek) { if (peek === peeked) return; peeked = peek; root.style.setProperty('--peek', `${peek}px`); if (ready && !placing) queueMicrotask(() => place_()); }
 let peeked = 0;
 let placing = false;
 const sayNow = () => say.querySelector(':scope > div:not(.old)') ?? say;
@@ -240,12 +248,12 @@ function raise(on) {
   S.up = on;
   if (on) root.dataset.up = ''; else delete root.dataset.up;
   for (const e of document.querySelectorAll('.grip')) { e.setAttribute('aria-expanded', String(on)); e.setAttribute('aria-label', on ? W.back : W.toDetails); }
-  if (!on) for (const e of [facts, deep]) { const r = e.querySelector('.roll'); if (r) r.scrollTop = 0; }
+  if (!on) for (const e of sheets) { const r = e.querySelector('.roll'); if (r) r.scrollTop = 0; }
   fit();
 }
 let pull = null;
 let pulled = 0; // a pull is not also a tap
-for (const e of [facts, deep]) {
+function pulls(e) {
   e.addEventListener('pointerdown', (ev) => { if (!wide.matches && (!S.up || !ev.target.closest('.roll'))) pull = { y: ev.clientY, h: rect(e).height, up: S.up, on: false }; });
   e.addEventListener('pointermove', (ev) => {
     if (!pull) return;
@@ -269,9 +277,10 @@ for (const e of [facts, deep]) {
   e.addEventListener('pointercancel', end);
   e.addEventListener('click', (ev) => { if (performance.now() - pulled < 250) { ev.stopPropagation(); ev.preventDefault(); } }, true);
 }
+sheets.forEach(pulls);
 let panelTimer = 0;
 function showPanel() { // the words that are there stay until the next ones come
-  const next = S.pick ? null : [null, facts, deep][S.depth];
+  const next = S.pick ? null : [null, facts, deep, under?.el][S.depth];
   clearTimeout(panelTimer);
   if (next === S.panel) return;
   const swap = () => { S.panel?.classList.remove('on'); S.panel = next; next?.classList.add('on'); };
@@ -282,7 +291,7 @@ function showPanel() { // the words that are there stay until the next ones come
 const rect = (e) => e.getBoundingClientRect();
 let twinBelow = false;
 function placeTwin() {
-  const D = S.depth;
+  const D = S.depth === 3 ? 0 : S.depth;
   twin.textContent = S.other ? C.stop_compare : C.compare;
   twin.dataset.test = S.other ? 'stop-compare' : 'compare';
   twin.style.display = D && S.runs ? '' : 'none';
@@ -327,7 +336,7 @@ function place_(now = false) { // the style sheet has laid the page out: send ev
   const ink = rect(chart.canvas);
   const p = rect(plot);
   const open = S.pick ? 0 : D;
-  chart.layout({ x0: p.left, x1: p.right, top: p.top, base: p.bottom, box: { left: ink.left, top: ink.top, width: ink.width, height: ink.height } }, open, now, S.pick && !isWide);
+  chart.layout({ x0: p.left, x1: p.right, top: p.top, base: p.bottom, box: { left: ink.left, top: ink.top, width: ink.width, height: ink.height } }, Math.min(2, open), now, (S.pick && !isWide) || (S.depth === 3 && !!under?.hidesChart()));
   const foot = rect($('.foot')).height;
   const c = rect(box);
   const { sheet } = scene;
@@ -350,6 +359,7 @@ function place_(now = false) { // the style sheet has laid the page out: send ev
     clear.top = label_ + (D ? 30 : 54);
     clear.bottom = hi - lower + 22;
   }
+  if (S.depth === 3 && !S.pick) under?.clear(clear, now);
   S.clear = scene.clear = clear;
   if (!D && !S.pick) S.clear0 = clear;
   scene.veilDirty = true;
@@ -359,6 +369,8 @@ function place_(now = false) { // the style sheet has laid the page out: send ev
   layDays();
 }
 function camera(clear) {
+  const deepCam = S.depth === 3 && !S.pick && under?.camera(clear);
+  if (deepCam) return deepCam;
   if (!S.place || (S.pick && wide.matches)) return scene.frame(COUNTRY, clear, { most: 60, wide: true });
   const home = placeOf(S.place);
   if (S.pick) return scene.frame([[home.x - 3.4, home.y - 2.1], [home.x + 3.4, home.y + 2.1]], clear, { most: 42 }); // the strip above the list has room for the neighbours, large enough to be tapped
@@ -380,7 +392,7 @@ function camera(clear) {
   const own = scene.ownStorm(from); // a chosen run has its own storm, somewhere else
   if (own) must.push([own.x - 1.6, own.y - 1.6], [own.x + 1.6, own.y + 1.6]);
   for (let i = from + 1; i <= Math.min(from + 4, scene.last); i++) { const s = scene.storm(i); if (s) must.push([s.x - 0.9, s.y - 0.9], [s.x + 0.9, s.y + 0.9]); }
-  if (S.depth === 2) {
+  if (S.depth >= 2) {
     const next = scene.paths.flatMap((p) => p.line).filter(([t]) => t >= from && t <= from + 4);
     const cut = (k, q) => next.map((c) => c[k]).sort((a, b) => a - b)[Math.floor((next.length - 1) * q)];
     if (next.length > 20) must.push([cut(1, 0.12), cut(2, 0.12)], [cut(1, 0.88), cut(2, 0.88)]);
@@ -496,19 +508,20 @@ function settleHour(now = false) { // which hour the picture shows: on the first
   const to = S.depth === 0 || S.hour === null ? S.step : S.hour;
   scene.t.set(to, { now });
 }
+const layerNow = () => (S.depth === 3 ? (S.stop === 4 ? 1 : 0) : S.layer);
 function dress() { // attributes and coats that follow from the state
-  root.dataset.depth = S.depth;
+  root.dataset.depth = Math.min(2, S.depth); // the fourth depth is laid out as the third, and `data-stop` says the rest
   if (S.pick) root.dataset.pick = ''; else delete root.dataset.pick;
   dial.style.setProperty('--at', S.depth);
   [...dial.querySelectorAll('button')].forEach((b, d) => b.setAttribute('aria-pressed', String(d === S.depth)));
   scene.from = touch;
-  const all = S.depth === 2 && !S.pick;
-  scene.pathsOn.set(all ? 1 : 0);
+  const all = S.depth >= 2 && !S.pick;
+  scene.pathsOn.set(all && (S.depth === 2 || [4, 5, 6].includes(S.stop)) ? 1 : 0);
   scene.placesOn.set(S.pick ? 1 : 0);
-  scene.islesOn.set(S.pick || S.depth === 2 ? 1 : 0);
-  scene.layer(all && scene.kind === 'wind' ? S.layer : 0, touch);
-  scene.look = all ? LAYERS[S.layer] : 'storm';
-  scene.chosen = all ? S.run : null;
+  scene.islesOn.set(S.pick || S.depth === 2 || (S.depth === 3 && S.stop > 2) ? 1 : 0);
+  scene.layer(all && scene.kind === 'wind' ? layerNow() : 0, touch);
+  scene.look = all || (S.depth === 3 && S.stop === 4 && !S.pick) ? LAYERS[layerNow()] : 'storm';
+  scene.chosen = runShown() ? S.run : null;
   if (S.depth === 0 || S.pick) raise(false);
   if (S.other) root.dataset.two = ''; else delete root.dataset.two;
   scene.two = !!S.other && S.depth > 0 && !S.pick;
@@ -516,7 +529,7 @@ function dress() { // attributes and coats that follow from the state
   showPanel();
   address();
   if (S.depth === 0) { box.removeAttribute('tabindex'); setPlaying(false); } else box.tabIndex = 0;
-  if (!all) hidePoint();
+  if (S.depth !== 2 || S.pick) hidePoint();
   chips.forEach((b, k) => b.setAttribute('aria-pressed', String(k === S.layer)));
 }
 function pickRoom() { // the whole side, or a sheet over most of the map: whole rows only
@@ -528,8 +541,30 @@ function pickRoom() { // the whole side, or a sheet over most of the map: whole 
   root.style.setProperty('--rows', `${rows * row}px`);
   root.style.setProperty('--pick-top', `${Math.round(wide.matches ? top : under - chrome - rows * row)}px`);
 }
-function needPressure() { if (S.depth === 2) data.pressure().then((p) => { if (scene.pressure !== p && good(S.answer)) { scene.setPressure(p); dress(); } }).catch(() => {}); }
+function needPressure() { if (S.depth >= 2) data.pressure().then((p) => { if (scene.pressure !== p && good(S.answer)) { scene.setPressure(p); dress(); } }).catch(() => {}); }
+function openUnder() {
+  return (opening ??= import('../../mot-khung-3d-thu/js/deep.js').then((m) => { under = m.mountDeep(lends); sheets.push(under.el); pulls(under.el); }).catch((e) => { console.warn(e); opening = null; }));
+}
+function goStop(n, { fromHistory = false } = {}) {
+  if (n === S.stop || S.depth !== 3) return;
+  if (reduced()) scene.still();
+  if (!fromHistory) S.trail.push(S.stop);
+  S.stop = n;
+  raise(false);
+  under.at(n);
+  dress();
+  sayMap();
+  place_();
+  under.travel();
+  if (!fromHistory) level();
+}
 function go(next, { fromHistory = false } = {}) {
+  if (next.depth === 3 && !under) { // the door is still being opened
+    late.textContent = C.loading;
+    late.hidden = false;
+    openUnder().then(() => { late.hidden = !!under; if (under) go(next, { fromHistory }); else { late.textContent = C.failed; setTimeout(() => { late.hidden = true; late.textContent = C.loading; }, 4000); } });
+    return;
+  }
   const before = { depth: S.depth, pick: S.pick };
   Object.assign(S, next);
   if (before.depth === S.depth && before.pick === S.pick) return;
@@ -540,9 +575,13 @@ function go(next, { fromHistory = false } = {}) {
     pickRoom();
   }
   if (before.depth !== S.depth) raise(false);
+  if (before.depth !== 3 && S.depth === 3) { S.trail = []; S.stop = next.stop ?? 1; }
+  const went = under?.at(S.depth === 3 ? S.stop : 0);
   flow(() => { dress(); });
   settleHour();
+  if (went) sayMap();
   place_();
+  if (went) under.travel();
   needPressure();
   if (S.pick && !before.pick && matchMedia('(pointer: fine)').matches) search.focus({ preventScroll: true });
   if (!S.pick && before.pick && (document.activeElement === document.body || pick.contains(document.activeElement))) { document.activeElement.blur(); if (byKey) say.querySelector('.home')?.focus({ preventScroll: true }); }
@@ -552,7 +591,7 @@ function go(next, { fromHistory = false } = {}) {
 // Back goes one depth up. The browser's history is walked after the page, one step for each depth.
 let index = history.state?.mk ?? 0;
 let walking = false;
-const wanted = () => S.depth + (S.pick ? 1 : 0);
+const wanted = () => S.depth + (S.pick ? 1 : 0) + (S.depth === 3 ? S.trail.length : 0);
 function level() {
   if (walking) return;
   while (index < wanted()) history.pushState({ mk: ++index }, '');
@@ -564,8 +603,11 @@ addEventListener('popstate', (e) => {
   const by = to - index;
   index = to;
   if (walking) { walking = false; level(); return; }
-  if (by < 0) go(S.pick ? { pick: false } : { depth: Math.max(0, S.depth + by) }, { fromHistory: true });
-  else if (by > 0) go({ depth: Math.min(2, S.depth + by) }, { fromHistory: true });
+  if (by < 0 && S.depth === 3 && !S.pick && S.trail.length) { // the stop before, then up one depth
+    const back = S.trail.splice(Math.max(0, S.trail.length + by));
+    if (-by <= back.length) goStop(back[0], { fromHistory: true }); else go({ depth: Math.max(0, 3 + by + back.length) }, { fromHistory: true });
+  } else if (by < 0) go(S.pick ? { pick: false } : { depth: Math.max(0, S.depth + by) }, { fromHistory: true });
+  else if (by > 0) go({ depth: Math.min(3, S.depth + by) }, { fromHistory: true });
   level();
 });
 
@@ -675,6 +717,7 @@ async function load(id, first = false) {
     root.style.setProperty('--coat', toneOf(a.state).join(' '));
     chart.coat = toneOf(a.state).join(' ');
     said = null;
+    if (S.depth === 3) under?.setPlace();
     dress();
     if (first) scene.hon.set(id ? 1 : 0, { now: true });
     settleHour(first);
@@ -694,13 +737,15 @@ function ceiling(m) {
 // ---- the address holds the view: place, depth, time, run
 let addressed = 0;
 const stamp = (t) => new Date(Date.parse(S.runs.times[0]) + Math.round(t) * 216e5).toISOString().slice(0, 13);
-const hash = () => `#/${S.place ?? '-'}/${S.depth}${S.depth && S.runs ? `/${stamp(scene.t.to)}Z${S.run === null ? '' : `/${S.run + 1}`}` : ''}`;
+const hash = () => S.depth === 3 ? `#/${S.place ?? '-'}/3/${S.stop}` : `#/${S.place ?? '-'}/${S.depth}${S.depth && S.runs ? `/${stamp(scene.t.to)}Z${S.run === null ? '' : `/${S.run + 1}`}` : ''}`;
 function address() {
   clearTimeout(addressed);
   if (!ready) return;
   addressed = setTimeout(() => { if (S.pick || waiting || drag || S.playing) { address(); return; } if (location.hash !== hash()) history.replaceState(history.state, '', location.pathname + location.search + hash()); }, 160);
 }
 function readHash() {
+  const u = /^#\/([a-z-]+)\/3(?:\/([1-7]))?$/.exec(location.hash);
+  if (u && (u[1] === '-' || placeById(u[1]))) return { place: u[1] === '-' ? null : u[1], depth: 3, stop: Number(u[2] ?? 1), run: null };
   const m = /^#\/([a-z-]+)\/([012])(?:\/(\d{4}-\d\d-\d\dT\d\d)Z)?(?:\/(\d\d?))?$/.exec(location.hash);
   if (!m || (m[1] !== '-' && !placeById(m[1]))) return null;
   return { place: m[1] === '-' ? null : m[1], depth: Number(m[2]), time: m[3] && Date.parse(`${m[3]}:00:00Z`), run: m[4] >= 1 && m[4] <= 64 ? m[4] - 1 : null };
@@ -737,12 +782,14 @@ function setRun(k) {
   if (k === null) setTimeout(() => { if (S.run === null) { chart.run = scene.run = null; chart.dirty = scene.dirty = true; } }, reduced() ? 0 : 400);
   chart.dirty = scene.dirty = true;
   chart.mark();
-  scene.chosen = S.depth === 2 && !S.pick ? k : null;
+  scene.chosen = runShown() ? k : null;
   sayRun();
   sayMap();
   address();
+  if (S.depth === 3) under?.run(k);
   if (held) chart.hits.querySelector('[tabindex="0"]')?.focus({ preventScroll: true });
 }
+function runShown() { return !S.pick && (S.depth === 2 || (S.depth === 3 && S.stop === 4)); } // where the map is one run's own
 function setLayer(k) {
   if (reduced()) scene.still();
   S.layer = k;
@@ -882,7 +929,7 @@ box.addEventListener('pointerup', (e) => {
   drag = null;
   if (!d) return;
   if (d.on) return;
-  const k = S.depth === 2 ? chart.runAt(e.clientX, e.clientY) : null;
+  const k = S.depth >= 2 ? chart.runAt(e.clientX, e.clientY) : null;
   if (k !== null) setRun(k); else { setPlaying(false); setHour(chart.stepAt(e.clientX), 420); }
 });
 box.addEventListener('pointercancel', () => { drag = null; });
@@ -1012,23 +1059,39 @@ function beat(at) {
   const turned = t !== beat.t;
   const moving = anyMoving();
   if (turned || moving) keepStorm();
-  scene.draw(dt / 1000, { blowing: clock.moving, idle: !moving });
+  if (!under || under.before()) scene.draw(dt / 1000, { blowing: clock.moving, idle: !moving && !under?.busy() });
+  under?.draw(dt / 1000);
   chart.draw(dt / 1000, { t, now: S.runs ? later(new Date().toISOString()) : -1, living: clock.moving });
   if (turned || moving || beat.was) { markHours(); if (S.point && turned) { tellPoint(); scene.follows(scene.cam); } }
-  if (hitsDue && !moving) { hitsDue = false; chart.place(S.depth === 2 && !S.pick, { name: (k) => fill(C.run_n, { N: k + 1 }), pick: (k) => setRun(k) }); }
+  if (hitsDue && !moving) { hitsDue = false; chart.place(S.depth >= 2 && !S.pick && !(S.depth === 3 && under?.hidesChart()), { name: (k) => fill(C.run_n, { N: k + 1 }), pick: (k) => setRun(k) }); }
   beat.t = t;
   beat.was = moving;
 }
 
 let hitsDue = false;
 let laid = 0;
-addEventListener('resize', () => { cancelAnimationFrame(laid); laid = requestAnimationFrame(() => { if (ready && scene.size()) { forgetWidths(); if (S.pick) pickRoom(); place_(true); markHours(); } }); });
-for (const m of [wide, short]) m.addEventListener('change', () => { if (!ready) return; S.up = false; delete root.dataset.up; for (const e of [facts, deep]) e.style.removeProperty('--sheet'); forgetWidths(); place_(true); });
+addEventListener('resize', () => { cancelAnimationFrame(laid); laid = requestAnimationFrame(() => { if (ready && scene.size()) { forgetWidths(); if (S.pick) pickRoom(); place_(true); markHours(); under?.resize(); } }); });
+for (const m of [wide, short]) m.addEventListener('change', () => { if (!ready) return; S.up = false; delete root.dataset.up; for (const e of sheets) e.style.removeProperty('--sheet'); forgetWidths(); place_(true); under?.resize(); });
 setInterval(() => { if (!document.hidden && !S.pick) { data.forget(); if (scene.pressure) data.pressure().then((p) => scene.setPressure(p)).catch(() => {}); load(S.place); } }, 10 * 60e3);
 
+const lends = { // what the fourth depth needs of this page
+  scene, chart, root, main, box, say, tools, foot: $('.foot'), label: $('.example'), wide, short, name: UNDER, example: data.scenario !== 'live',
+  reduced, grip, raise, goStop, place_, setRun, sayMap, labelHigh, said: sayNow, peek: setPeek,
+  place: () => { const [id, name, lat, lon] = placeById(S.place) ?? placeById('ha-noi'); return { id, name, lat, lon }; },
+  answer: () => S.answer, run: () => S.run, up: () => S.up, free: () => S.clear, touch: () => touch,
+  settle: () => scene.aim(scene.goal, true),
+  setOlder: (on) => { if (on !== !!S.older && (!on || (data.scenario === 'live' && S.runs))) setOlder(on); },
+  late: (on) => { late.hidden = !on; },
+  count: (list) => { // the runs that stand in gold; null: those that our own rules count
+    const c = S.count;
+    chart.gold = list ? new Set(list) : c?.runs ?? new Set();
+    chart.near = list ? new Map([...(c?.near ?? [])].filter(([k]) => chart.gold.has(k))) : c?.near ?? new Map();
+    chart.dirty = true;
+  },
+};
 window.motKhung = {
   depth: () => S.depth, place: () => S.place, camera: () => scene.cam, step: () => scene.t.v, run: () => (S.run === null ? null : S.run + 1),
-  layer: () => LAYERS[S.layer], busy: () => !ready || waiting > 0 || anyMoving() || scene.rising, frames: () => count,
+  layer: () => LAYERS[S.layer], busy: () => !ready || waiting > 0 || anyMoving() || scene.rising || (S.depth === 3 ? !under || under.busy() : !!under?.busy()), stop: () => (S.depth === 3 ? S.stop : null), under: () => under, earth: () => under?.earth() ?? null, frames: () => count,
   storm: () => { const s = scene.kind === 'wind' ? scene.storm3 : null; return { centre: s ? [latOf(s.y), s.x] : null }; },
   cloud: (on) => { scene.sky?.bare(!on); return !!scene.sky; },
 };
@@ -1039,13 +1102,13 @@ async function openAddress() {
   S.place = v.place ?? S.place;
   if (S.place) { const p = placeOf(S.place); scene.hx.set(p.x); scene.hy.set(p.y); scene.hon.set(1); }
   await load(S.place);
-  go({ depth: v.depth, pick: false });
+  if (v.stop && S.depth === 3) goStop(v.stop); else go({ depth: v.depth, pick: false, stop: v.stop ?? 1 });
   openView(v);
 }
 
 (async () => {
   const asked = readHash();
-  if (asked) { S.place = asked.place ?? S.place; S.depth = asked.depth; }
+  if (asked) { S.place = asked.place ?? S.place; S.depth = Math.min(2, asked.depth); }
   index = history.state?.mk === S.depth ? S.depth : 0;
   history.replaceState({ mk: index }, '');
   label();
@@ -1061,7 +1124,8 @@ async function openAddress() {
   needPressure();
   showPanel();
   place_(true);
-  if (asked) address();
+  if (asked && asked.depth < 3) address();
+  if (asked?.depth === 3) go({ depth: 3, pick: false, stop: asked.stop });
   when.wide = when.el.offsetWidth;
   scene.dirty = scene.veilDirty = true;
   requestAnimationFrame(() => setTimeout(() => scene.openSky().then(sayMap), 60)); // the words and the first painting are on the screen

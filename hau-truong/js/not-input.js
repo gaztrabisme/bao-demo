@@ -1,0 +1,2 @@
+// What the satellite picture is not: the forecast's input. Its own file, so that who needs only this does not load the first view.
+export const NOT_INPUT = 'Dự báo không dùng ảnh GK-2A này. Nó bắt đầu từ bản phân tích của ECMWF, nơi có dùng dữ liệu của Himawari-9, vệ tinh Nhật Bản nhìn cùng vùng này. ECMWF có nhận và kiểm tra số liệu gió từ GK-2A, nhưng tính đến mùa hè 2026 chưa đưa vào bản phân tích.';

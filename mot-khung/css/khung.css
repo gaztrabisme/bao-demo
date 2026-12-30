@@ -212,6 +212,10 @@ button { border: 0; padding: 0; background: none; cursor: pointer; touch-action:
 }
 @media (max-width: 899px) and (max-aspect-ratio: 5/4) { [data-depth="2"] .title, [data-two] .title, [data-two] .share, [data-older] .share, .deep .roll > div > h2:only-of-type:first-child:not(:only-child):has(+ p) { display: none; } [data-up][data-two] .twin { opacity: 0; visibility: hidden; } [data-two] .say { right: 51%; } [data-two] .other { left: 51%; } [data-two] :is(.say, .other) .big { font-size: calc(17px * var(--k)) !important; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+/* A dial with four depths: for the end of ../../mot-khung/css/khung.css. Everything else of the fourth depth is in deep.css. */
+.dial.four { grid-template-columns: repeat(4, 1fr); } .dial.four i { width: 25%; } .dial.four button { font-size: calc(17px * min(var(--k), 1.12)); white-space: nowrap; }
+@media (min-width: 900px), (min-aspect-ratio: 5/4) { .dial.four { width: 560px; } .dial.four button { font-size: calc(20px * min(var(--k), 1.15)); } }
+@media (max-height: 560px) and (min-aspect-ratio: 5/4) { .dial.four { width: 50vw; } .dial.four button { font-size: calc(16px * min(var(--k), 1.1)); } }
 
 /* ---- the demo's strip: always there, with the menu of situations */
 .example { display: flex; align-items: center; justify-content: center; gap: 4px 12px; text-align: left; }
