@@ -1,10 +1,6 @@
 // What the server knows, asked for once and kept while it is good.
 const asked = new URLSearchParams(location.search).get('vidu');
-const known = ["chac", "co-the", "som", "xa", "gio-mua", "yen", "cu", "mat"];
-export const situation = known.includes(asked) ? asked : known[0];
-export const scenario = `vi-du-${situation}`;
-export const strip = ["gio-mua", "yen", "mat"].includes(situation) ? "Ví dụ: không phải thời tiết thật" : "Ví dụ: bão giả, không phải thời tiết thật";
-export const firstHome = situation === 'gio-mua' ? "khanh-hoa" : "hai-phong";
+export const scenario = asked && /^[a-z-]{1,20}$/.test(asked) ? `vi-du-${asked}` : 'live';
 const KEEP = 10 * 60e3;
 
 const kept = new Map();
@@ -22,22 +18,23 @@ async function ask(url) {
   return r;
 }
 const json = async (url) => (await ask(url)).json();
-const at = `data/${scenario}`;
+const q = `scenario=${scenario}`;
 
-export const country = () => get('country', () => json(`${at}/country.json`));
-export const seaMap = () => get('map', () => json(`${at}/map.json`));
+export const country = () => get('country', () => json(`/api/country?${q}`));
+export const seaMap = () => get('map', () => json(`/api/map?${q}`));
 export const answer = (id) => get(`a-${id}`, async () => {
-  const a = await json(`${at}/${encodeURIComponent(id)}.json`);
+  const a = await json(`/api/answer?province=${encodeURIComponent(id)}&${q}`);
   if (!a?.state || !a.front?.big) throw new Error('shape');
   return a;
 });
-export const runs = (id) => get(`m-${id}`, () => json(`${at}/runs-${encodeURIComponent(id)}.json`));
-export const older = (id) => get(`o-${id}`, () => Promise.resolve([]));
+export const runs = (id) => get(`m-${id}`, () => json(`/api/hau-truong/thanh-vien?province=${encodeURIComponent(id)}&${q}`));
+export const rules = (id) => get(`l-${id}`, () => json(`/api/hau-truong/luat?province=${encodeURIComponent(id)}&${q}`));
+export const older = (id) => get(`o-${id}`, () => json(`/api/hau-truong/cac-lan?province=${encodeURIComponent(id)}`));
 export const forget = () => kept.clear();
 // 64 pressure maps, boiled down here to their mean and how far they lie apart
 export const pressure = () => get('p', async () => {
-  const r = await ask(`${at}/pressure.bin`);
-  const [nm, nt, ny, nx] = await json(`${at}/pressure-shape.json`);
+  const r = await ask(`/api/hau-truong/ap-suat?${q}`);
+  const [nm, nt, ny, nx] = JSON.parse(`[${(r.headers.get('X-Shape') ?? '').replace(/[^\d,]/g, '')}]`);
   const v = new Uint16Array(await r.arrayBuffer());
   const n = nt * ny * nx;
   if (!nm || v.length !== nm * n) throw new Error('shape');
@@ -50,5 +47,38 @@ export const pressure = () => get('p', async () => {
     mean[k] = a + 1000;
     sd[k] = Math.sqrt(Math.max(0, b / nm - a * a));
   }
-  return { mean, sd, nt, ny, nx, lat0: 7, lon0: 102 };
+  const own = (m) => Float32Array.from(v.subarray(m * n, (m + 1) * n), (x) => x / 10); // one run by itself
+  return { mean, sd, own, nt, ny, nx, lat0: 7, lon0: 102 };
 });
+
+// Which runs the answer counts, as the server counts them, and when the storm's centre is nearest in each of them.
+const NEAR = 120; // km, the server's limit for a centre that passes
+const [SIX, STORM] = [10.8, 500];
+export function counted(a, m, law) {
+  if (!m || !law?.counted) return null;
+  const now = Date.now();
+  const lead = m.times.map((t) => (Date.parse(t) - now) / 36e5);
+  const early = a.state === 'early'; // that answer looks at the days after the third
+  const within = lead.map((x) => (early ? x > 72 && x <= 120 : x >= 0 && x <= 72));
+  const near = new Map();
+  const rad = Math.PI / 180;
+  for (const { member, points } of m.tracks) {
+    for (const { lat, lon } of m.places) {
+      const at = points.map(([i, la, lo]) => [i, (la - lat) * 111.195, (lo - lon) * 111.195 * Math.cos(lat * rad)]);
+      at.forEach(([i, y, x], k) => {
+        const next = at[k + 1];
+        let [f, dy, dx] = [0, 0, 0];
+        if (next && next[0] === i + 1) { [dy, dx] = [next[1] - y, next[2] - x]; f = Math.min(1, Math.max(0, -(y * dy + x * dx) / Math.max(dy * dy + dx * dx, 1e-9))); }
+        const km = Math.hypot(y + f * dy, x + f * dx);
+        if (km > NEAR || !within[f > 0.5 ? i + 1 : i]) return;
+        if (!near.has(member) || km < near.get(member).km) near.set(member, { km, t: i + f });
+      });
+    }
+  }
+  const wind = m.wind.filter((w, k) => w.some((v, i) => within[i] && v >= SIX && m.stormKm?.[k]?.[i] !== null && m.stormKm?.[k]?.[i] <= STORM)).length;
+  const runs = new Set(law.counted);
+  // runs that have strong storm wind or a near centre only after the days that are counted
+  const late = new Set(m.wind.flatMap((w, k) => (w.some((v, i) => lead[i] > 72 && ((v >= SIX && m.stormKm?.[k]?.[i] !== null && m.stormKm?.[k]?.[i] <= STORM) || (m.stormKm?.[k]?.[i] ?? 999) <= NEAR)) ? [k] : [])));
+  const until = early ? null : (now + 72 * 36e5 - Date.parse(m.times[0])) / 216e5; // where the counting ends, in steps
+  return { until, late, runs, N: runs.size, W: early ? wind : a.state === 'windy' ? law.nWindy : law.n6, C: early ? near.size : law.nc, near: new Map([...near].filter(([k]) => runs.has(k)).map(([k, v]) => [k, v.t])), passes: near.size };
+}

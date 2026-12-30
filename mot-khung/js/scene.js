@@ -3,13 +3,14 @@
 // strokes live in map degrees, so they keep blowing on the way.
 import { Field, loadCoast, mercY, clamp, between, dice } from '../../js/sea/geo.js';
 import { paintBoard, isWeak } from '../../js/sea/ground.js';
-import { Strokes, LeafBrush, PlainBrush } from '../../js/sea/strokes.js';
+import { Strokes, LeafBrush } from '../../js/sea/strokes.js';
 import { smooth, centreAt, chip, goldLeaf } from '../../js/sea/threads.js';
 import { ISLES, drawIsles } from '../../js/sea/inset.js';
 import { h } from '../../js/dom.js';
 import { svg, path } from '../../js/pen.js';
 import { Soft, reduced } from './soft.js';
 import { Mix, Veil } from './glass.js';
+import { PlainMix, PlainVeil, PlainStrokes } from './plain.js';
 
 const DATA = { w: 99.6, e: 130.2, s: mercY(4.6), n: mercY(25.4) };
 const NORTH = mercY(29.6);
@@ -28,12 +29,15 @@ export class Scene {
     this.names = h('div', { class: 'names' });
     this.house = svg('0 0 44 44', 'house');
     this.house.append(path('M22 4 3 21h6v19h26V21h6z', 'walls'), path('M18 40V28h8v12z', 'door'));
-    this.names.append(this.house);
-    this.mix = new Mix(canvas('ground'));
-    this.veil = new Veil(canvas('veil'));
-    try { this.brush = new LeafBrush(canvas('strokes')); } catch { this.brush = new PlainBrush(canvas('strokes')); }
+    this.second = this.house.cloneNode(true); // the house of the place that is compared
+    this.second.classList.add('second');
+    this.names.append(this.house, this.second);
+    const either = (Chip, Plain, cls) => { try { return new Chip(canvas(cls)); } catch { return new Plain(canvas(cls)); } }; // a canvas that was asked for one kind gives no other
+    this.mix = either(Mix, PlainMix, 'ground');
+    this.veil = either(Veil, PlainVeil, 'veil');
+    this.brush = either(LeafBrush, PlainStrokes, 'strokes');
     this.el = h('div', { class: 'painting', test: 'painting', role: 'img' }, this.mix.canvas, this.brush.canvas, this.over, this.names, this.veil.canvas, this.ghost);
-    this.weak = isWeak(this.mix.gl); // no graphics chip: the processor paints, smaller and less often
+    this.weak = this.mix instanceof PlainMix || isWeak(this.mix.gl); // no graphics chip: the processor paints, smaller and less often
     this.isles = ISLES.map((i) => ({ x: i.x, y: i.y, el: h('span', { class: 'name isle' }, i.name) }));
     this.names.append(...this.isles.map((i) => i.el));
 
@@ -49,12 +53,33 @@ export class Scene {
     this.placesOn = new Soft(0);
     this.islesOn = new Soft(0);
     this.lit = new Soft(0);
+    this.member = null; // whose pressure is inlaid: the mean of all, or one run's own
+    this.ownOn = new Soft(1);
     this.tone = { old: [38, 35, 32], now: [38, 35, 32] };
     this.touch = [0, 0];
     this.plates = [];
     this.run = null;
     this.drawn = 0;
     this.rng = dice(9);
+    for (const k of ['mix', 'veil', 'brush']) this[k].canvas.addEventListener('webglcontextlost', () => this.lost(canvas), { once: true });
+  }
+
+  lost(canvas) { // the graphics chip went away: go on without it, on fresh canvases
+    if (this.mix instanceof PlainMix) return;
+    for (const [k, Plain, cls] of [['mix', PlainMix, 'ground'], ['veil', PlainVeil, 'veil'], ['brush', PlainStrokes, 'strokes']]) {
+      const next = new Plain(canvas(cls));
+      this[k].canvas.replaceWith(next.canvas);
+      this[k] = next;
+    }
+    this.weak = true;
+    this.w = 0;
+    this.size();
+    if (!this.plates.length) return;
+    this.plates.splice(0).forEach((p) => p.alpha.drop());
+    this.base();
+    this.board(this.goal, 0);
+    if (this.pressure && this.at_ !== null) this.refield();
+    this.veilDirty = this.dirty = true;
   }
 
   get cam() { return { x: this.cx.v, y: this.cy.v, s: Math.exp(this.cs.v) }; }
@@ -138,9 +163,25 @@ export class Scene {
     return true;
   }
 
-  setPressure(p) { this.pressure = p; if (this.kind === 'wind' && this.at_ !== null) { const t = this.at_; this.at_ = null; this.blend(t); this.dirty = true; } }
+  setPressure(p) { this.pressure = p; this.kept = null; if (this.kind === 'wind' && this.at_ !== null) { const t = this.at_; this.at_ = null; this.blend(t); this.dirty = true; } }
+  whose(member) {
+    if (member === this.member) return;
+    [this.before, this.member] = [this.member, member];
+    this.ownOn.set(0, { now: true });
+    this.ownOn.set(1, { ms: 420 });
+    if (this.pressure && this.at_ !== null) this.refield();
+  }
+  refield() { const i = Math.min(Math.floor(this.at_), Math.max(0, this.last - 1)); this.inlayField(i, this.at_ - i); this.dirty = true; }
+  numbers(member) { // hPa of the mean or of one run, by step and place
+    if (member === null || member === undefined) return this.pressure.mean;
+    this.kept ??= new Map();
+    if (!this.kept.has(member)) { if (this.kept.size > 3) this.kept.clear(); this.kept.set(member, this.pressure.own(member)); }
+    return this.kept.get(member);
+  }
   inlayField(i, f) {
-    const { mean, sd, nt, ny, nx, lat0, lon0 } = this.pressure;
+    const { sd, nt, ny, nx, lat0, lon0 } = this.pressure;
+    const mean = this.numbers(this.member);
+    const [was, part] = [this.numbers(this.before), this.ownOn.v];
     const [W, H] = [(nx - 1) * GRID + 1, (ny - 1) * GRID + 1];
     const south = mercY(lat0);
     const height = mercY(lat0 + ny - 1) - south;
@@ -152,6 +193,7 @@ export class Scene {
     [mean, sd].forEach((src, c) => {
       const g = this.tmp ??= new Float32Array(n);
       for (let k = 0; k < n; k++) g[k] = src[i * n + k] * (1 - f) + src[j2 * n + k] * f;
+      if (!c && part < 1) for (let k = 0; k < n; k++) g[k] = g[k] * part + (was[i * n + k] * (1 - f) + was[j2 * n + k] * f) * (1 - part);
       const at = (x, y) => g[clamp(y, 0, ny - 1) * nx + clamp(x, 0, nx - 1)];
       for (let j = 0; j < H; j++) {
         const fy = this.rows[j];
@@ -261,6 +303,9 @@ export class Scene {
       if (!this.weak) this.again(this.plates[this.plates.length - 1], this.w > 700 ? Math.min(0.85, this.dpr) : 1);
       else if (this.rough_ = ((this.rough_ ?? 0) + 1) % 6) this.dirty = true; else this.again(this.plates[this.plates.length - 1], 0.5);
     } else if (this.rough && ++this.rough > 8 && !travel) { this.rough = 0; this.base(); this.board(this.goal, 220).alpha.quiet = true; } // the same picture, painted finely
+    if (this.ownOn.moving && this.pressure) { this.refield(); this.sharing = true; } else if (this.sharing) { this.sharing = false; this.refield(); }
+    const calm = !travel && !turned && !this.sand.moving && !this.ownOn.moving && this.inlay[1] === 1; // the numbers on the lines are written when all is at rest
+    if (calm !== this.numbered) { this.numbered = calm; this.dirty = true; }
     const top = this.plates[this.plates.length - 1];
     if (this.plates.length > 2 && !top.alpha.moving && !travel) { this.plates.splice(1, this.plates.length - 2).forEach((p) => this.free(p)); this.dirty = true; }
 
@@ -357,6 +402,7 @@ export class Scene {
       const R = on * (Math.hypot(w, hi) + 80);
       if (this.pathsOn.moving) { ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(blob(), this.from[0] - R * 1.25, this.from[1] - R * 1.25, R * 2.5, R * 2.5); ctx.globalCompositeOperation = 'source-over'; }
     }
+    if (this.numbered && this.inlayGrid) this.hPa(ctx, cam);
     drawIsles(ctx, (x, y) => [X(x), Y(y)], cam.s, this.kind === 'lines');
     const dots = this.placesOn.v;
     if (dots > 0.01) {
@@ -370,15 +416,67 @@ export class Scene {
     }
   }
 
+  // each line of equal pressure says its number, where a few rays from the middle of the storm cross it
+  hPa(ctx, cam) {
+    const [g, c] = [this.inlayGrid, this.clear ?? { left: 0, right: 0, top: 0, bottom: 0 }];
+    const at = (x, y) => {
+      const [m, n] = this.map_(x, y, cam);
+      const [u, v] = [((m - g.lon0) / g.w) * (g.W - 1), ((n - g.south) / g.height) * (g.H - 1)];
+      if (u < 3 || v < 3 || u > g.W - 4 || v > g.H - 4) return null;
+      const [i, j] = [Math.floor(u), Math.floor(v)];
+      const q = (a, b) => g.data[((j + b) * g.W + i + a) * 2];
+      return 1000 + (q(0, 0) * (1 - u + i) + q(1, 0) * (u - i)) * (1 - v + j) + (q(0, 1) * (1 - u + i) + q(1, 1) * (u - i)) * (v - j);
+    };
+    const free = [Math.max(8, c.left > 200 ? c.left : 8), c.top + 4, this.w - 8, this.h - c.bottom];
+    let low = null;
+    for (let y = free[1]; y < free[3]; y += 10) for (let x = free[0]; x < free[2]; x += 10) { const p = at(x, y); if (p !== null && (!low || p < low[2])) low = [x, y, p]; }
+    if (!low) return;
+    const wide = this.w > 700;
+    ctx.font = `700 ${wide ? 14 : 12.5}px "Alegreya Sans", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    const put = [];
+    const house = this.px(this.hx.v, this.hy.v, cam);
+    const step = low[2] < 996 ? 4 : 2;
+    for (const angle of [0.35, 2.5, 4.4, 5.6, 1.4, 3.5]) {
+      let was = low[2];
+      for (let r = 4; r < 1400; r += 4) {
+        const [x, y] = [low[0] + Math.cos(angle) * r, low[1] + Math.sin(angle) * r];
+        const p = at(x, y);
+        if (p === null) break;
+        const line = Math.floor(Math.max(p, was) / step) * step;
+        const crossed = line > Math.min(p, was);
+        was = p;
+        if (!crossed || x < free[0] + 16 || x > free[2] - 16 || y < free[1] + 8 || y > free[3] - 10) continue;
+        if (Math.hypot(house[0] - x, house[1] - y) < 40 || put.some(([a, b, l]) => Math.hypot(a - x, b - y) < (l === line ? 150 : 46))) continue;
+        put.push([x, y, line]);
+        const text = put.length === 1 ? `${line}\u00a0hPa` : String(line);
+        ctx.strokeStyle = 'rgb(18 8 5 / .85)';
+        ctx.lineWidth = 4;
+        ctx.strokeText(text, x, y);
+        ctx.fillStyle = '#fff3d6';
+        ctx.fillText(text, x, y);
+      }
+    }
+  }
+
   nameThings(cam, hx, hy) {
     const size = this.w >= 900 ? 58 : 40;
     this.house.style.width = this.house.style.height = `${size}px`;
     this.house.style.transform = `translate(${hx - size / 2}px,${hy - size * 0.6}px)`;
     this.house.style.opacity = this.hon.v;
+    if (this.other) {
+      const [x, y] = this.px(this.other.x, this.other.y, cam);
+      Object.assign(this.second.style, { width: `${size}px`, height: `${size}px`, transform: `translate(${x - size / 2}px,${y - size * 0.6}px)` });
+    }
+    this.second.classList.toggle('on', !!this.other && this.two);
     const on = this.islesOn.v;
+    const near = Math.abs(this.isles[0].y - this.isles[1].y) * cam.s < 62;
     for (const i of this.isles) {
       const [x, y] = this.px(i.x, i.y, cam);
-      i.el.style.transform = `translate(${x}px,${y}px) translate(-50%, ${i === this.isles[1] ? -34 : 12}px)`;
+      const above = i === this.isles[1] || near || (this.clear && y > this.h - this.clear.bottom - 26);
+      i.el.style.transform = `translate(${x}px,${y}px) translate(-50%, ${above ? -32 : 12}px)`;
       const c = this.clear;
       i.el.style.opacity = c && (y < c.top || y > this.h - c.bottom) ? 0 : on; // never half under a sheet
     }

@@ -30,5 +30,5 @@ export class Soft {
   }
   drop() { all.delete(this); }
 }
-export function tickAll(dt) { now += Math.min(dt, 34); for (const s of all) s.tick(); }
+export function tickAll(dt) { now += Math.min(dt, 30); for (const s of all) s.tick(); }
 export const anyMoving = () => { for (const s of all) if (s.moving && !s.quiet) return true; return false; };

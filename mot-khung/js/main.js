@@ -12,19 +12,21 @@ import { fmt } from '../../hau-truong/js/fmt.js';
 import { C, fill } from './copy.js';
 import { ease, reduced, tickAll, anyMoving, oneMovement, TRAVEL } from './soft.js';
 import { Scene, COUNTRY, LAYERS } from './scene.js';
-import { Chart } from './chart.js';
+import { Chart, LEVELS, STORM } from './chart.js';
 import * as data from './data.js';
 
 const root = document.documentElement;
 const $ = (s) => document.querySelector(s);
-const wide = matchMedia('(min-width: 900px)');
+const wide = matchMedia('(min-width: 900px), (min-aspect-ratio: 5/4)');
+const short = matchMedia('(max-height: 560px) and (min-aspect-ratio: 5/4)');
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private window */ } } };
 const NB = '\u00a0';
 const TONES = { likely: [18, 8, 5], possible: [18, 8, 5], stale: [38, 35, 32], down: [38, 35, 32], wait: [38, 35, 32] };
 const toneOf = (s) => TONES[s] ?? [12, 58, 46];
 const good = (a) => a && a.state !== 'stale' && a.state !== 'down';
 
-const S = { place: data.situation === 'gio-mua' ? "khanh-hoa" : placeById(store.get('noi')) ? store.get('noi') : data.firstHome, depth: 0, pick: false, run: null, layer: 0, hour: null, answer: null, runs: null, map: null, playing: false };
+const S = { place: placeById(store.get('noi')) ? store.get('noi') : null, depth: 0, pick: false, run: null, layer: 0, hour: null, answer: null, runs: null, map: null, playing: false,
+  picking: 'home', other: null, count: null, up: false, panel: null };
 let ticket = 0;
 let waiting = 0; // changes whose numbers are still on the way
 let touch = [innerWidth / 2, innerHeight - 90]; // where the last touch was: deeper coats are sanded free from there
@@ -38,6 +40,8 @@ const placeOf = (id) => scene.places.find((p) => p.id === id);
 const say = h('div', { class: 'say', 'aria-live': 'polite' });
 const late = h('p', { class: 'late', role: 'status', hidden: true }, C.loading);
 const facts = h('div', { class: 'side facts' });
+const twin = h('button', { type: 'button', class: 'twin chart-more', test: 'compare', onclick: () => { if (S.other) stopCompare(); else go({ pick: true, picking: 'other' }); } }, C.compare);
+const other = h('div', { class: 'other', 'aria-live': 'polite' });
 const sign = (d) => { const s = svg('0 0 24 24', 'sign'); s.append(...d.map((x) => path(x, ''))); return s; };
 const GO = ['M7 4.5v15l12.5-7.5z'];
 const STOP = ['M6 5h4.2v14H6z', 'M13.8 5H18v14h-4.2z'];
@@ -48,7 +52,7 @@ const pause = h('button', { type: 'button', test: 'pause', onclick: () => { cloc
 const label = () => { pause.replaceChildren(sign(clock.paused ? GO : STOP)); pause.setAttribute('aria-label', clock.paused ? W.play : W.pause); pause.hidden = clock.calm; };
 clock.onChange(label);
 label();
-const size = h('button', { type: 'button', test: 'text-size', onclick: () => { root.dataset.size = String(((Number(root.dataset.size) || 1) % 3) + 1); store.set('co-chu', root.dataset.size); sized(); eight.wide = when.wide = 0; said = null; place_(true); markHours(); } }, 'Aa');
+const size = h('button', { type: 'button', test: 'text-size', onclick: () => { root.dataset.size = String(((Number(root.dataset.size) || 1) % 3) + 1); store.set('co-chu', root.dataset.size); sized(); forgetWidths(); fit(); place_(true); markHours(); } }, 'Aa');
 const sized = () => size.setAttribute('aria-label', `${W.size}: đang ${W.sizes[(Number(root.dataset.size) || 1) - 1]}. Bấm để đổi`);
 sized();
 const tools = h('div', { class: 'tools' }, pause, size);
@@ -56,16 +60,24 @@ const tools = h('div', { class: 'tools' }, pause, size);
 // the chart
 const plot = h('div', { class: 'plot' });
 const play = h('button', { type: 'button', test: 'play', onclick: () => setPlaying(!S.playing) });
-const title = h('span', {});
+const title = h('span', { class: 'title' });
 const days = h('div', { class: 'days chart-more' });
 const eight = h('span', { class: 'on-chart eight chart-more' }, C.strong_line);
+const six = h('span', { class: 'on-chart six chart-more' }, C.level6);
+const two = h('span', { class: 'on-chart two chart-more', hidden: true });
+const pasts = h('div', { class: 'pasts' });
+const share = h('span', { class: 'share' });
+const computed = h('span', { class: 'computed chart-more' });
+const notes = h('div', { class: 'notes chart-more' }, computed, h('span', {}, C.six_hours));
 const nowAt = h('span', { class: 'on-chart now chart-more' }, C.now);
 const hour = h('span', { class: 'on-chart hour chart-more' });
 const ticks = [10, 20].map((v) => h('span', { class: 'on-chart tick chart-more' }, `${v}${NB}m/s`));
 const empty = h('p', { class: 'empty chart-more', hidden: true });
-const head = h('div', { class: 'chart-head chart-more' }, play, title);
+const head = h('div', { class: 'chart-head chart-more' }, play, title, share);
 const box = h('div', { class: 'chart', test: 'chart', role: 'slider', 'aria-valuemin': 0, 'aria-valuemax': 20 }, chart.hits, plot,
-  head, days, ticks, eight, nowAt, hour, empty);
+  head, days, ticks, six, eight, nowAt, two, pasts, hour, empty, notes);
+const forgetWidths = () => { for (const e of [when, eight, six, nowAt, two, ...ticks]) e.wide = 0; said = null; };
+const grip = () => h('button', { type: 'button', class: 'grip', test: 'sheet', 'aria-label': W.toDetails, 'aria-expanded': 'false', onclick: () => raise(!S.up) });
 
 // depth 2
 const chips = C.layers.map((name, k) => h('button', { type: 'button', test: `layer-${LAYERS[k]}`, onclick: () => setLayer(k) }, h('span', {}, name)));
@@ -73,11 +85,12 @@ const runBox = h('div', { 'aria-live': 'polite' });
 const olderButton = h('button', { type: 'button', class: 'link', test: 'older', 'aria-pressed': 'false', onclick: () => setOlder(!S.older) }, C.older_runs);
 const olderNote = h('p', { class: 'fine', hidden: true }, C.older_note);
 const howBox = h('div', { class: 'how fine', hidden: true });
-const howButton = h('button', { type: 'button', class: 'link', test: 'how', 'aria-expanded': 'false', onclick: () => { howBox.hidden = !howBox.hidden; howButton.setAttribute('aria-expanded', String(!howBox.hidden)); if (!howBox.hidden) howBox.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' }); } }, C.how);
+const howButton = h('button', { type: 'button', class: 'link', test: 'how', 'aria-expanded': 'false', onclick: () => { howBox.hidden = !howBox.hidden; howButton.setAttribute('aria-expanded', String(!howBox.hidden)); if (!howBox.hidden) raise(true); fit(); if (!howBox.hidden) howBox.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'instant' : 'smooth' }); } }, C.how);
 const hint = h('p', { class: 'fine' }, C.point_hint);
-const deep = h('div', { class: 'side deep' }, h('div', { class: 'layers', role: 'group', 'aria-label': C.layers_title }, h('h2', {}, C.layers_title), chips),
-  h('div', { class: 'roll', tabindex: '-1' }, runBox, hint, h('div', {}, olderButton), olderNote, h('div', {}, howButton), howBox));
-const legend = h('div', { class: 'legend' }, h('span', {}), h('i', {}), h('span', {}));
+const mapNote = h('p', { class: 'fine map-note', 'aria-live': 'polite' });
+const lowNote = h('p', { class: 'fine', hidden: true }, C.pressure_note);
+const deep = h('div', { class: 'side deep' }, grip(), h('div', { class: 'layers', role: 'group', 'aria-label': C.layers_title }, h('h2', {}, C.layers_title), chips),
+  h('div', { class: 'roll', tabindex: '-1' }, mapNote, lowNote, runBox, hint, h('div', {}, olderButton), olderNote, h('div', {}, howButton), howBox));
 const pin = h('div', { class: 'pin', hidden: true });
 const point = h('div', { class: 'plate point', test: 'point', role: 'status', hidden: true });
 
@@ -93,24 +106,22 @@ const when = moment(); // the small plate at the storm, as on today's front
 delete when.el.dataset.test;
 scene.names.append(when.el, pin);
 const main = $('main');
-main.replaceChildren(scene.el, chart.canvas, say, late, facts, box, deep, pick, legend, tools);
+main.replaceChildren(scene.el, chart.canvas, say, other, twin, late, facts, box, deep, pick, tools);
 scene.el.append(point, hovered);
 $('.foot').prepend(dial);
-$('.example p').textContent = data.strip;
-const menu = $('.example select');
-menu.value = data.situation;
-addEventListener('pageshow', () => { menu.value = data.situation; });
-menu.addEventListener('change', () => { location.href = `${location.pathname}?vidu=${menu.value}`; });
+$('.example').hidden = data.scenario === 'live';
 
 // ------------------------------------------------------------------------------------------------ the answer in words
 const words = (text) => bind(text).split(' ').flatMap((w, i) => [i ? ' ' : '', h('span', { class: 'w' }, w)]);
 function sayAnswer(a) {
   const name = S.place && placeById(S.place)[1];
-  const button = (text, cls = '') => h('button', { type: 'button', class: `home ${cls}`, test: 'change-home', 'aria-label': name ? `${name}. ${C.change_home}` : text, onclick: () => go({ pick: true }) }, h('span', {}, text));
-  const { top, big, below } = a.front;
+  const button = (text, cls = '') => h('button', { type: 'button', class: `home ${cls}`, test: 'change-home', 'aria-label': name ? `${name}. ${C.change_home}` : text, onclick: () => go({ pick: true, picking: 'home' }) }, h('span', {}, text));
+  const { big, below } = a.front;
+  const top = name && a.state === 'stale' ? fill(C.stale_place, { P: name }) : a.front.top;
   const at = name ? top.indexOf(name) : -1;
   return h('div', {},
-    h('p', { class: 'top' }, at < 0 ? words(top) : [words(top.slice(0, at).trim()), ' ', h('span', { class: 'w' }, button(name)), top.slice(at + name.length)], at < 0 && name ? [' ', h('span', { class: 'w apart' }, button(name))] : null),
+    at < 0 && name ? h('p', { class: 'top' }, h('span', { class: 'w' }, button(name))) : null,
+    h('p', { class: 'top' }, at < 0 ? words(top) : [words(top.slice(0, at).trim()), ' ', h('span', { class: 'w' }, button(name)), top.length > at + name.length ? ' ' : null, words(top.slice(at + name.length).trim())]),
     h('h1', { class: 'big', test: 'front-big' }, words(big)),
     h('p', { class: 'below' }, bind(below)),
     name ? null : button(W.chooseHome, 'choose'));
@@ -118,16 +129,24 @@ function sayAnswer(a) {
 function sayFacts(a) {
   const t = a.text ?? {};
   const has = good(a) && S.runs;
-  facts.replaceChildren(h('div', { class: 'roll', tabindex: '-1' },
+  const { N, W: strong, C: centre } = S.count ?? {};
+  const mark = svg('0 0 16 16', 'stormy');
+  mark.append(path(STORM, ''));
+  // the last sentence of `counted_both` (some have both) is left out where no run can have both
+  const both = N !== undefined && fill(C.counted_both.slice(0, strong + centre > N ? undefined : C.counted_both.indexOf('. ') + 1), { N, P: S.place && placeById(S.place)[1], W: strong, C: '{C}' }).split('{C}');
+  facts.replaceChildren(grip(), h('div', { class: 'roll', tabindex: '-1' },
     t.when && h('p', { class: 'strong' }, bind(t.when)),
     t.level && h('p', { class: 'strong' }, t.level),
     !t.when && t.headline && h('p', { class: 'strong' }, bind(t.headline)),
+    has && both && h('p', { test: 'counted' }, N ? h('i', { class: 'swatch' }) : null, both[0], centre ? mark : null, String(centre), both[1]),
+    has && centre > strong && h('p', {}, C.why_centre),
+    has && N > 0 && S.count.until && h('p', { class: 'fine' }, W.farDays),
     t.sure && h('p', {}, bind(t.sure)),
     t.effect && h('p', {}, t.effect),
     t.after && h('p', {}, bind(t.after)),
     has && h('p', { class: 'fine' }, C.wind_unit, ' ', C.real_wind_note),
     !good(a) && t.official && h('p', {}, t.official)));
-  howBox.replaceChildren(...howText(a.province ? a : null).map((x) => h('p', {}, x)));
+  howBox.replaceChildren(...howText(a.province ? a : null).map((x) => h('p', {}, x)), h('p', {}, C.source), h('a', { class: 'link', href: `/hau-truong/${location.search}` }, W.toAdvanced));
 }
 const force = (v) => { const n = [0.3, 1.6, 3.4, 5.5, 8, 10.8, 13.9, 17.2].filter((x) => v >= x).length; return n >= 8 ? `cấp${NB}8${NB}trở${NB}lên` : `cấp${NB}${n} (${fmt.unit(v, 1, 'm/s')})`; };
 function runWords(k) {
@@ -136,59 +155,209 @@ function runWords(k) {
   const top = Math.max(...wind[k]);
   const km = (stormKm?.[k] ?? []).filter((x) => x !== null);
   return [fill(C.run_summary, { N: k + 1, P, W: force(top), T: phrase(times[wind[k].indexOf(top)]) }),
-    km.length ? fill(C.run_storm, { P, K: fmt.number(Math.min(...km)) }) : C.run_no_storm];
+    S.count && (S.count.runs.has(k) ? C.counted_run : C.not_counted_run),
+    km.length ? fill(C.run_storm, { P, K: fmt.number(Math.min(...km)) }) : C.run_no_storm,
+    S.count?.until && !S.count.runs.has(k) && S.count.late.has(k) && W.farDays].filter(Boolean);
 }
 function sayRun() {
   if (!S.runs) { runBox.replaceChildren(h('p', {}, S.answer?.text?.headline ?? S.answer?.front?.big ?? '')); return; }
   runBox.replaceChildren(...(S.run === null ? [h('h2', {}, C.runs_title), h('p', {}, C.runs_hint)]
     : [h('div', { class: 'run-head' }, h('h2', {}, fill(C.run_n, { N: S.run + 1 })), h('button', { type: 'button', class: 'link', test: 'all-runs', onclick: () => setRun(null) }, C.all_runs)), ...runWords(S.run).map((t) => h('p', {}, bind(t)))]));
+  fit();
+}
+function sayMap() { // what the map shows, in one line, with the key of its colours
+  const ownRun = S.layer === 1 && S.run !== null;
+  const key = S.layer === 1 ? ['992', `1014${NB}hPa`] : S.layer === 2 ? ['0', `6${NB}hPa`] : null;
+  const line = S.layer === 2 ? C.spread_note : ownRun ? fill(C.one_run_note, { N: S.run + 1 }) : C.mean_note;
+  mapNote.replaceChildren(...[key && h('span', { class: 'key', 'data-k': S.layer }, key[0], h('i', {}), key[1]), line].filter(Boolean));
+  lowNote.hidden = S.layer !== 1;
+  scene.whose(ownRun ? S.run : null);
+  fit();
+}
+
+// ------------------------------------------------------------------------------------------------ the sheet of words
+// It is as high as whole pieces of text need: nothing is cut in half at its edge.
+function whole(roll, room, least = 0) {
+  const top = rect(roll).top - roll.scrollTop;
+  let end = 0;
+  for (const e of roll.querySelectorAll('p, h2, .run-head, .link')) {
+    const r = e.getBoundingClientRect();
+    if (r.height && (r.bottom - top <= room || (!end && least))) end = Math.max(end, r.bottom - top);
+  }
+  return Math.ceil(end || room);
+}
+function fit() {
+  const el = S.depth === 1 ? facts : S.depth === 2 ? deep : null;
+  if (!el || S.pick) return;
+  const roll = el.querySelector('.roll');
+  if (!roll) return;
+  const [hi, foot] = [innerHeight, rect($('.foot')).height];
+  const chrome = rect(roll).top - rect(el).top;
+  if (wide.matches) {
+    const from = sideTop();
+    root.style.setProperty('--side-top', `${from}px`);
+    const under = short.matches ? foot + 4 : foot + box.offsetHeight + 6;
+    roll.style.height = `${whole(roll, hi - under - from - chrome - 8, 1)}px`;
+    el.classList.toggle('more', roll.scrollHeight > roll.offsetHeight + 12);
+    return;
+  }
+  const head_ = Math.max(rect(sayNow()).height, S.other ? rect(other).height : 0);
+  const first = Math.max(whole(roll, 1, 1), el === deep ? 34 * (Number(root.dataset.size) > 1 ? 1.2 : 1) : 0); // room for two lines, so that the chart stands still
+  const bare = 'bare' in root.dataset;
+  const peek = bare ? whole(roll, 200, 1) + chrome + 8 : Math.max(first + chrome + 4, Math.min(200, Math.floor(hi - labelHigh() - hi * (hi < 740 ? 0.392 : 0.43) - head_ - 10 - box.offsetHeight - foot)));
+  if (peek !== peeked) { peeked = peek; root.style.setProperty('--peek', `${peek}px`); if (ready && !placing) queueMicrotask(() => place_()); }
+  const room = hi - labelHigh() - 60 - foot - chrome - 10 - head_ - 8;
+  const h_ = S.up ? whole(roll, room, 1) : whole(roll, peek - chrome - 2, 1);
+  roll.style.height = `${h_}px`;
+  el.classList.toggle('more', roll.scrollHeight > h_ + 6);
+  const height = Math.max(h_ + chrome + 10, peek + box.offsetHeight); // drawn up, it covers the whole chart, never half of it
+  for (const e of [facts, deep]) e.style.setProperty('--sheet', S.up && e === el ? `${height}px` : 'var(--peek)');
+  lift(S.up ? height : 0, head_);
+}
+// The place and its answer ride on top of the sheet: the name can be tapped however high the sheet stands.
+function lift(height, head_ = Math.max(say.offsetHeight, S.other ? other.offsetHeight : 0)) {
+  const up = Math.max(0, Math.round(height - peeked - box.offsetHeight - 2));
+  root.style.setProperty('--lift', `${-up}px`);
+  root.style.setProperty('--cover', `${up ? -head_ - 10 : 0}px`);
+}
+let peeked = 0;
+let placing = false;
+const sayNow = () => say.querySelector(':scope > div:not(.old)') ?? say;
+const labelHigh = () => $('.example').offsetHeight;
+function sideTop() {
+  const said_ = rect(sayNow());
+  let y = said_.bottom;
+  if (S.other) { root.style.setProperty('--other', `${Math.round(said_.bottom + (short.matches ? 4 : 12))}px`); y = rect(other).bottom; }
+  if (twinBelow) y += short.matches ? 32 : 40;
+  return Math.round(y + (short.matches ? 6 : 12));
+}
+function raise(on) {
+  if (wide.matches || on === S.up) return;
+  S.up = on;
+  if (on) root.dataset.up = ''; else delete root.dataset.up;
+  for (const e of document.querySelectorAll('.grip')) { e.setAttribute('aria-expanded', String(on)); e.setAttribute('aria-label', on ? W.back : W.toDetails); }
+  if (!on) for (const e of [facts, deep]) { const r = e.querySelector('.roll'); if (r) r.scrollTop = 0; }
+  fit();
+}
+let pull = null;
+let pulled = 0; // a pull is not also a tap
+for (const e of [facts, deep]) {
+  e.addEventListener('pointerdown', (ev) => { if (!wide.matches && (!S.up || !ev.target.closest('.roll'))) pull = { y: ev.clientY, h: rect(e).height, up: S.up, on: false }; });
+  e.addEventListener('pointermove', (ev) => {
+    if (!pull) return;
+    const dy = pull.y - ev.clientY;
+    if (!pull.on) { if (Math.abs(dy) < 7) return; pull.on = true; e.setPointerCapture(ev.pointerId); e.classList.add('held'); if (dy > 0) raise(true); }
+    const height = clamp(pull.h + dy, 60, innerHeight - labelHigh() - 150 - rect($('.foot')).height);
+    e.style.setProperty('--sheet', `${height}px`);
+    lift(height);
+  });
+  const end = (ev) => {
+    if (pull?.on) {
+      pulled = performance.now();
+      e.classList.remove('held');
+      const dy = pull.y - ev.clientY;
+      const up = pull.up ? dy > -40 : dy > 30;
+      if (up === S.up) fit(); else raise(up);
+    }
+    pull = null;
+  };
+  e.addEventListener('pointerup', end);
+  e.addEventListener('pointercancel', end);
+  e.addEventListener('click', (ev) => { if (performance.now() - pulled < 250) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+}
+let panelTimer = 0;
+function showPanel() { // the words that are there stay until the next ones come
+  const next = S.pick ? null : [null, facts, deep][S.depth];
+  clearTimeout(panelTimer);
+  if (next === S.panel) return;
+  const swap = () => { S.panel?.classList.remove('on'); S.panel = next; next?.classList.add('on'); };
+  if (reduced() || !ready) swap(); else panelTimer = setTimeout(swap, S.panel ? (next ? 150 : 40) : wide.matches ? 500 : 330);
 }
 
 // ------------------------------------------------------------------------------------------------ where things belong
 const rect = (e) => e.getBoundingClientRect();
+let twinBelow = false;
+function placeTwin() {
+  const D = S.depth;
+  twin.textContent = S.other ? C.stop_compare : C.compare;
+  twin.dataset.test = S.other ? 'stop-compare' : 'compare';
+  twin.style.display = D && S.runs ? '' : 'none';
+  if (!D || !S.runs) { twinBelow = false; return; }
+  const word = S.other ? other.querySelector('.top span') : sayNow().querySelector?.('.home')?.closest('.w');
+  if (!word) return;
+  const o_ = S.other ? other : say;
+  const from = { left: o_.offsetLeft, top: o_.offsetTop }; // where the name will stand when it has arrived
+  const name = { left: from.left + word.offsetLeft, top: from.top + word.offsetTop, height: word.offsetHeight, right: from.left + word.offsetLeft + word.offsetWidth };
+  const w = twin.offsetWidth;
+  const edge = parseFloat(getComputedStyle($('.foot')).paddingLeft);
+  const mid = name.top + name.height / 2 - 22;
+  let [x, y] = [0, 0];
+  twinBelow = false;
+  if (wide.matches) {
+    const room = short.matches ? innerWidth * 0.44 - 6 : edge + 430;
+    [x, y] = [name.right + (short.matches ? 14 : 26), mid];
+    if (x + w > room) { twinBelow = true; const b = rect(S.other ? other : sayNow()).bottom; [x, y] = [edge, b - (short.matches ? 4 : 2)]; }
+  } else if (S.other) { const b = rect(box); [x, y] = [innerWidth - edge - w, b.top - 6]; }
+  else { [x, y] = [innerWidth - edge - w, mid]; if (name.right + 12 > x) y = say.offsetTop - 44; }
+  const moved = twin.style.transform && !reduced() && getComputedStyle(twin).opacity > 0.5;
+  twin.style.transition = moved ? '' : 'none';
+  twin.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  if (!moved) { twin.offsetWidth; twin.style.transition = ''; }
+}
 function place_(now = false) { // the style sheet has laid the page out: send everything that is drawn to its new place
   root.style.setProperty('--label', `${$('.example').offsetHeight}px`);
   const D = S.depth;
   const w = innerWidth;
   const hi = innerHeight;
   const isWide = wide.matches;
-  const said = rect(say.firstElementChild ?? say);
-  if (isWide && D) root.style.setProperty('--side-top', `${Math.round(said.bottom + 14)}px`);
+  placing = true;
+  fit();
+  placing = false;
+  placeTwin();
+  if (isWide) fit();
+  if (!isWide) root.style.setProperty('--other', `${say.offsetTop}px`);
+  const said = { top: say.offsetTop, bottom: say.offsetTop + say.offsetHeight }; // where they belong, however far the sheet has carried them
   const ink = rect(chart.canvas);
   const p = rect(plot);
   const open = S.pick ? 0 : D;
-  chart.layout({ x0: p.left, x1: p.right, top: p.top, base: p.bottom, box: { left: ink.left, top: ink.top, width: ink.width, height: ink.height } }, open, now);
+  chart.layout({ x0: p.left, x1: p.right, top: p.top, base: p.bottom, box: { left: ink.left, top: ink.top, width: ink.width, height: ink.height } }, open, now, S.pick && !isWide);
   const foot = rect($('.foot')).height;
   const c = rect(box);
   const { sheet } = scene;
   const label_ = $('.example').offsetHeight;
   const clear = { top: label_ + 54, right: isWide ? 44 : 14, bottom: 0, left: 14 };
   if (isWide) {
-    sheet.left.set(S.pick ? 470 : D ? 500 : w * 0.505, { now });
+    const col = short.matches ? w * 0.44 : 460;
+    const bare = 'bare' in root.dataset;
+    sheet.left.set(S.pick ? col + 20 : D ? col + 40 : short.matches ? col + 50 : w * 0.505, { now });
     sheet.top.set(-30, { now });
-    sheet.bottom.set(open ? foot + c.height + 4 : foot + 14, { now });
-    clear.left = S.pick ? 480 : D ? 500 : w * 0.47;
-    clear.bottom = foot + c.height + 10;
+    sheet.bottom.set(open ? foot + c.height + 4 : foot + (short.matches ? c.height : 14), { now });
+    clear.left = S.pick || D ? col + 40 : w * 0.47;
+    clear.bottom = foot + c.height + (bare ? 0 : 10);
+    if (short.matches) Object.assign(clear, { top: label_ + (D ? 30 : 12), right: D ? 20 : 30 });
   } else {
     sheet.left.set(-60, { now });
-    const upper = S.pick ? (D ? rect(pick).bottom : 0) : D ? said.bottom : 0;
-    sheet.top.set(upper ? upper + 4 : -40, { now });
-    const lower = S.pick ? (D ? c.top + 6 : rect(pick).top) : D ? rect(D === 1 ? facts : deep).top : said.top;
-    sheet.bottom.set(hi - lower + 12, { now });
-    if (upper) clear.top = upper + 16;
-    clear.bottom = hi - lower + (D === 2 ? 14 : 22);
+    sheet.top.set(-40, { now });
+    const lower = S.pick ? rect(pick).top : said.top;
+    sheet.bottom.set(hi - lower + 8, { now });
+    clear.top = label_ + (D ? 30 : 54);
+    clear.bottom = hi - lower + 22;
   }
   S.clear = scene.clear = clear;
   if (!D && !S.pick) S.clear0 = clear;
   scene.veilDirty = true;
   scene.aim(camera(clear), now);
   hitsDue = true;
+  beat.was = true; // the names on the chart are laid again even when nothing travels
   layDays();
 }
 function camera(clear) {
-  if (S.pick || !S.place) return scene.frame(COUNTRY, clear, { most: 60, wide: true });
+  if (!S.place || (S.pick && wide.matches)) return scene.frame(COUNTRY, clear, { most: 60, wide: true });
   const home = placeOf(S.place);
+  if (S.pick) return scene.frame([[home.x - 3.4, home.y - 2.1], [home.x + 3.4, home.y + 2.1]], clear, { most: 42 }); // the strip above the list has room for the neighbours, large enough to be tapped
   const must = [[home.x - 0.9, home.y - 0.9], [home.x + 0.9, home.y + 0.9]];
+  const second = S.depth && S.other ? placeOf(S.other.id) : null;
+  if (second) must.push([second.x - 0.9, second.y - 0.9], [second.x + 0.9, second.y + 0.9]);
   if (scene.kind !== 'wind') { must.push([home.x + 5, home.y - 2]); return scene.frame(must, clear, { most: 60 }); }
   const stormAt = (i) => { const s = scene.storm(i); if (s) { const r = 1.2 + 1.6 * s.much; must.push([s.x - r, s.y - r], [s.x + r, s.y + r]); } return s; };
   const seaward = () => must.push([Math.max(home.x + 7.5, 111), clamp(home.y - 3, mercY(9.5), mercY(17.5))]);
@@ -216,9 +385,10 @@ function layDays() {
   }
   for (const b of days.children) {
     const [a, z] = [clamp(start(b.dataset.iso), 0, last), clamp(start(b.dataset.iso) + 4, 0, last)];
-    b.style.left = `${chart.X(a)}px`;
-    b.style.width = `${chart.X(z) - chart.X(a)}px`;
-    b.style.fontSize = chart.X(z) - chart.X(a) < (wide.matches ? 80 : 44) ? '0' : '';
+    const [l, r] = [a, z].map((i) => chart.left.to + ((chart.right.to - chart.left.to) * i) / last);
+    b.style.left = `${l - rect(box).left}px`;
+    b.style.width = `${r - l}px`;
+    b.style.fontSize = r - l < (wide.matches && !short.matches ? 92 : 44) ? '0' : '';
   }
 }
 
@@ -266,22 +436,22 @@ function flow(change) {
     e.animate(FRAMES.map((t) => ({ transform: `translate(${dx * (stays ? 1 - ease(t) : 1)}px,${dy * (stays ? 1 - ease(t) : 1)}px)` })), { duration: stays ? TRAVEL : 320, id: 'way' });
   }
 }
-const moving = () => [facts, deep, head, days];
-const remains = (e) => !S.pick && (e === facts ? S.depth === 1 : e === deep ? S.depth === 2 : S.depth > 0);
+const moving = () => (wide.matches ? [facts, deep, head, days] : [head, days]);
+const remains = (e) => !S.pick && (e === facts || e === deep ? false : S.depth > 0);
 function swapWords(a) { // new words in the place of the old ones
   const fresh = sayAnswer(a);
   const old = say.querySelector(':scope > div:not(.old)');
   const held = old?.contains(document.activeElement);
-  if (old && !reduced() && !S.pick && !('late' in root.dataset) && old.textContent !== fresh.textContent) {
+  if (old && !reduced() && !S.pick && old.textContent !== fresh.textContent) {
     old.classList.add('old');
     old.inert = true;
     old.setAttribute('aria-hidden', 'true');
     old.querySelectorAll('[data-test]').forEach((e) => delete e.dataset.test);
-    if (S.depth) old.style.inset = '0 0 auto';
-    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }).finished.then(() => old.remove(), () => {});
+    if (S.depth && wide.matches) old.style.inset = '0 0 auto';
+    old.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).finished.then(() => old.remove(), () => {});
     say.prepend(fresh);
-    fresh.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: 520 });
-  } else { say.replaceChildren(fresh); if (!reduced()) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' }); }
+    fresh.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: 380 });
+  } else { const same = old?.textContent === fresh.textContent; say.replaceChildren(fresh); if (!reduced() && !same && !S.pick) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' }); }
   if (held) fresh.querySelector('.home')?.focus({ preventScroll: true });
 }
 
@@ -302,26 +472,41 @@ function dress() { // attributes and coats that follow from the state
   scene.placesOn.set(S.pick ? 1 : 0);
   scene.islesOn.set(S.pick || S.depth === 2 ? 1 : 0);
   scene.layer(all && scene.kind === 'wind' ? S.layer : 0, touch);
-  legend.classList.toggle('on', all && (S.layer === 1 || S.layer === 2) && scene.kind === 'wind' && !!scene.pressure);
+  if (S.depth === 0 || S.pick) raise(false);
+  if (S.other) root.dataset.two = ''; else delete root.dataset.two;
+  scene.two = !!S.other && S.depth > 0 && !S.pick;
+  if (!S.pick && S.depth && !wide.matches) fit();
+  showPanel();
+  address();
   if (S.depth === 0) { box.removeAttribute('tabindex'); setPlaying(false); } else box.tabIndex = 0;
   if (!all) hidePoint();
   chips.forEach((b, k) => b.setAttribute('aria-pressed', String(k === S.layer)));
 }
+function pickRoom() { // the whole side, or a sheet over most of the map: whole rows only
+  const [label_, foot] = [labelHigh(), rect($('.foot')).height];
+  const [row, chrome] = [short.matches ? 38 : 44, (short.matches ? 42 : 48) + 28];
+  const top = short.matches ? label_ + 6 : wide.matches ? label_ + 20 : label_ + innerHeight * 0.2;
+  const under = innerHeight - foot - (wide.matches && !short.matches ? 74 : 8);
+  const rows = Math.max(3, Math.floor((under - top - chrome) / row));
+  root.style.setProperty('--rows', `${rows * row}px`);
+  root.style.setProperty('--pick-top', `${Math.round(wide.matches ? top : under - chrome - rows * row)}px`);
+}
+function needPressure() { if (S.depth === 2) data.pressure().then((p) => { if (scene.pressure !== p && good(S.answer)) { scene.setPressure(p); dress(); } }).catch(() => {}); }
 function go(next, { fromHistory = false } = {}) {
   const before = { depth: S.depth, pick: S.pick };
   Object.assign(S, next);
   if (before.depth === S.depth && before.pick === S.pick) return;
   if (reduced()) scene.still();
   if (S.pick && !before.pick) {
-    const at = rect(say.querySelector('.home') ?? say);
-    root.style.setProperty('--pick-top', `${Math.round(clamp(at.top - 6, $('.example').offsetHeight + 4, innerHeight - 330))}px`);
     search.value = '';
     filter();
+    pickRoom();
   }
+  if (before.depth !== S.depth) raise(false);
   flow(() => { dress(); });
   settleHour();
   place_();
-  if (S.depth === 2) data.pressure().then((p) => { if (scene.pressure !== p && good(S.answer)) { scene.setPressure(p); dress(); } }).catch(() => {});
+  needPressure();
   if (S.pick && !before.pick && matchMedia('(pointer: fine)').matches) search.focus({ preventScroll: true });
   if (!S.pick && before.pick && (document.activeElement === document.body || pick.contains(document.activeElement))) { document.activeElement.blur(); if (byKey) say.querySelector('.home')?.focus({ preventScroll: true }); }
   if (!fromHistory) level();
@@ -337,6 +522,7 @@ function level() {
   if (index > wanted()) { walking = true; history.go(wanted() - index); }
 }
 addEventListener('popstate', (e) => {
+  if (e.state === null && readHash()) { openAddress(); return; } // an address typed or followed on this same page
   const to = e.state?.mk ?? 0;
   const by = to - index;
   index = to;
@@ -346,20 +532,64 @@ addEventListener('popstate', (e) => {
   level();
 });
 
+let asking = 0;
 async function choose(id) {
-  if (reduced()) { ++ticket; await Promise.allSettled([data.answer(id), data.runs(id), data.seaMap()]); } // no travel: one change, when all is here
-  oneMovement();
-  const from = S.place;
-  S.place = id;
+  if (S.picking === 'other') { compareWith(id); return; }
+  const mine = ++ticket;
+  const all = Promise.allSettled([data.answer(id), data.runs(id), data.rules(id), data.seaMap()]);
   store.set('noi', id);
-  if (reduced()) scene.still();
   const home = placeOf(id);
-  scene.hx.set(home.x, { now: !from });
-  scene.hy.set(home.y, { now: !from });
-  scene.hon.set(1);
-  if (id !== from) { root.dataset.late = ''; setTimeout(() => { if (root.dataset.late === '') late.hidden = false; }, 500); }
-  go({ pick: false });
-  load(id);
+  const from = S.place;
+  waiting++;
+  clearTimeout(asking);
+  asking = setTimeout(() => { late.hidden = mine !== ticket; }, 600);
+  try {
+    if (reduced()) { await all; if (mine !== ticket) return; scene.still(); } else { // the house sets out at once; the words come with their numbers
+      scene.hx.set(home.x, { now: !from });
+      scene.hy.set(home.y, { now: !from });
+      await Promise.race([all, new Promise((r) => { setTimeout(r, 130); })]);
+      if (mine !== ticket) return;
+    }
+    oneMovement();
+    S.place = id;
+    if (S.other?.id === id) S.other = null;
+    scene.hx.set(home.x, { now: !from });
+    scene.hy.set(home.y, { now: !from });
+    scene.hon.set(1);
+    const here = load(id);
+    await Promise.race([here, new Promise((r) => { setTimeout(r, 30); })]); // numbers that are there already come with the first step
+    go({ pick: false });
+  } finally { waiting--; }
+}
+
+// ---- a second place on the same chart and map
+async function compareWith(id) {
+  if (id === S.place) { go({ pick: false, picking: 'home' }); return; }
+  waiting++;
+  try {
+    const [a, m] = await Promise.all([data.answer(id), data.runs(id)]).catch(() => []);
+    if (a && good(a) && m?.status === 'ok') setOther({ id, a, m });
+    go({ pick: false, picking: 'home' });
+    place_();
+  } finally { waiting--; }
+}
+function setOther(o) {
+  S.other = o;
+  chart.second(o?.m ?? null);
+  if (o) {
+    const p = placeOf(o.id);
+    scene.other = p;
+    other.replaceChildren(h('p', { class: 'top' }, h('span', {}, p.name)), h('p', { class: 'big', test: 'other-big', style: ['likely', 'possible'].includes(o.a.state) ? '--loud:#ffc94f' : '--loud:#fff3d6' }, bind(o.a.front.big)));
+    two.textContent = p.name;
+    two.wide = 0;
+  } else setTimeout(() => { if (!S.other) other.replaceChildren(); }, reduced() ? 0 : 260);
+  two.hidden = !o;
+}
+function stopCompare() {
+  if (reduced()) scene.still();
+  flow(() => { setOther(null); delete root.dataset.two; });
+  dress();
+  place_();
 }
 
 // The old answer stays until the new one is ready; then words, chart, colour and hour change together.
@@ -368,14 +598,14 @@ async function load(id, first = false) {
   waiting++;
   try {
     const wanted_ = id ? data.answer(id) : data.country();
-    let [a, m, map] = await Promise.all([wanted_.catch(() => null), id ? data.runs(id).catch(() => null) : null, data.seaMap().catch(() => null)]);
+    let [a, m, map, law] = await Promise.all([wanted_.catch(() => null), id ? data.runs(id).catch(() => null) : null, data.seaMap().catch(() => null), id ? data.rules(id).catch(() => null) : null]);
     if (mine !== ticket) return;
     a ??= { state: 'down', front: W.frontDown, text: { headline: C.failed, official: W.official }, province: id && { id, name: placeById(id)[1] } };
     if (!good(a) || !map?.times?.length) map = null;
     if (!good(a) || m?.status !== 'ok') m = null;
     if (map !== S.map || first) { S.map = map; await scene.load(map); if (mine !== ticket) return; }
-    Object.assign(S, { answer: a, runs: m });
-    if (!m) S.run = null;
+    Object.assign(S, { answer: a, runs: m, count: data.counted(a, m, law) });
+    if (!m) { S.run = null; if (S.other) setOther(null); }
     if (map) {
       const saved = scene.fewest;
       scene.need(a.state === 'quiet' || a.state === 'windy' ? Infinity : 6);
@@ -384,22 +614,30 @@ async function load(id, first = false) {
       when.set(map.times[S.step], !!scene.storm(S.step));
     } else when.el.hidden = true;
     if (reduced() && !first) scene.still();
+    clearTimeout(asking);
     late.hidden = true;
     root.dataset.state = a.state;
+    if (m) delete root.dataset.bare; else root.dataset.bare = '';
+    if (m && !m.tracks.length) root.dataset.calm = ''; else delete root.dataset.calm;
     swapWords(a);
-    delete root.dataset.late;
     sayFacts(a);
+    if (!first && !reduced()) facts.lastChild.animate([{ opacity: 0.15 }, { opacity: 1 }], { duration: 320 });
     sayRun();
+    sayMap();
     title.textContent = m ? fill(C.wind_here, { P: placeById(id)[1] }) : '';
+    computed.textContent = m && a.run ? fill(C.computed_at, { T: phrase(a.run) }) : '';
     empty.hidden = !!m || !good(a); // no answer at all: the sentences above have said so already
     empty.textContent = empty.hidden ? '' : id ? a.text?.headline ?? C.failed : '';
-    [play, eight, nowAt, hour, ...ticks, hint, chart.hits].forEach((e) => { e.style.display = m ? '' : 'none'; });
+    [play, eight, six, nowAt, hour, ...ticks, hint, mapNote, chart.hits].forEach((e) => { e.style.display = m ? '' : 'none'; });
     chips.forEach((c) => { c.disabled = !map; c.parentElement.style.display = map ? '' : 'none'; });
     box.setAttribute('aria-label', [id && fill(C.wind_here, { P: placeById(id)[1] }), a.text?.when, a.text?.level, a.text?.sure].filter(Boolean).join('. '));
     setOlder(false);
     olderButton.hidden = data.scenario !== 'live' || !m; // the last runs are real ones: they have no place beside an example
-    chart.set(m, first);
+    chart.set(m, { ceiling: ceiling(m), count: S.count, now: first });
     scene.colour(toneOf(a.state), first);
+    root.style.setProperty('--coat', toneOf(a.state).join(' '));
+    chart.coat = toneOf(a.state).join(' ');
+    said = null;
     dress();
     if (first) scene.hon.set(id ? 1 : 0, { now: true });
     settleHour(first);
@@ -408,8 +646,36 @@ async function load(id, first = false) {
     place_(first);
   } finally { waiting--; }
 }
+// One scale for the whole forecast, whatever the place: the deeper its storms, the higher the wind the chart has room for.
+function ceiling(m) {
+  if (!m) return 20;
+  const deep_ = Math.min(...m.tracks.flatMap((t) => t.points.map((p) => p[3])), 1010);
+  const room = m.tracks.length ? [[970, 25], [940, 32], [915, 40], [0, 54]].find(([hPa]) => deep_ >= hPa)[1] : 20;
+  return Math.max(room, Math.ceil(Math.max(...m.wind.map((w) => Math.max(...w))))); // never a line cut off at the top
+}
 
-function setHour(t, ms = 0) { S.hour = clamp(t, 0, scene.last); scene.t.set(S.hour, ms ? { ms } : { now: true }); }
+// ---- the address holds the view: place, depth, time, run
+let addressed = 0;
+const stamp = (t) => new Date(Date.parse(S.runs.times[0]) + Math.round(t) * 216e5).toISOString().slice(0, 13);
+const hash = () => `#/${S.place ?? '-'}/${S.depth}${S.depth && S.runs ? `/${stamp(scene.t.to)}Z${S.run === null ? '' : `/${S.run + 1}`}` : ''}`;
+function address() {
+  clearTimeout(addressed);
+  if (!ready) return;
+  addressed = setTimeout(() => { if (S.pick || waiting || drag || S.playing) { address(); return; } if (location.hash !== hash()) history.replaceState(history.state, '', location.pathname + location.search + hash()); }, 160);
+}
+function readHash() {
+  const m = /^#\/([a-z-]+)\/([012])(?:\/(\d{4}-\d\d-\d\dT\d\d)Z)?(?:\/(\d\d?))?$/.exec(location.hash);
+  if (!m || (m[1] !== '-' && !placeById(m[1]))) return null;
+  return { place: m[1] === '-' ? null : m[1], depth: Number(m[2]), time: m[3] && Date.parse(`${m[3]}:00:00Z`), run: m[4] >= 1 && m[4] <= 64 ? m[4] - 1 : null };
+}
+function openView(v) { // hour and run of an address, once its numbers are here
+  if (!S.runs) return;
+  const t = v.time ? (v.time - Date.parse(S.runs.times[0])) / 216e5 : NaN;
+  if (t >= 0 && t <= scene.last) setHour(Math.round(t));
+  if (v.depth === 2) setRun(v.run);
+}
+
+function setHour(t, ms = 0) { S.hour = clamp(t, 0, scene.last); address(); scene.t.set(S.hour, ms ? { ms } : { now: true }); }
 function toDay(iso) { // the hour of a day that says most: when the wind is likely to come, else the afternoon
   setPlaying(false);
   const steps = S.runs.times.map((t, i) => ({ i, v: vn(t), at: Date.parse(t) })).filter((s) => s.v.iso === iso);
@@ -435,31 +701,70 @@ function setRun(k) {
   chart.dirty = scene.dirty = true;
   chart.mark();
   sayRun();
+  sayMap();
+  address();
   if (held) chart.hits.querySelector('[tabindex="0"]')?.focus({ preventScroll: true });
 }
 function setLayer(k) {
   if (reduced()) scene.still();
   S.layer = k;
   dress();
-  const [a, , b] = legend.children;
-  legend.dataset.k = k;
-  if (k === 1) [a.textContent, b.textContent] = ['992', `1014${NB}hPa`];
-  if (k === 2) [a.textContent, b.textContent] = ['0', `6${NB}hPa`];
+  sayMap();
 }
 async function setOlder(on) {
   S.older = on;
   olderButton.setAttribute('aria-pressed', String(on));
   olderNote.hidden = !on;
+  if (on) root.dataset.older = ''; else delete root.dataset.older;
   chart.olderOn.set(0, { ms: 300 });
+  pasts.replaceChildren();
+  fit();
   if (!on) return;
   const id = S.place;
   const last = await data.older(id).catch(() => null);
   if (!last || id !== S.place || !S.older) { if (!last) olderNote.textContent = C.failed; return; }
   olderNote.textContent = C.older_note;
   const zero = Date.parse(S.runs.times[0]);
-  chart.older = last.map((o) => ({ p50: o.p50, at: o.times.map((t) => (Date.parse(t) - zero) / 216e5) }));
+  chart.older = last.map((o) => { // only what lies in these days can be drawn
+    const at = o.times.map((t) => (Date.parse(t) - zero) / 216e5);
+    const inside = at.map((i, j) => [i, j]).filter(([i]) => i >= 0 && i <= scene.last);
+    return { init: o.init, p50: o.p50, at, n: inside.length, last: inside.at(-1)?.[0], end: o.p50[inside.at(-1)?.[1]] };
+  }).filter((o) => o.n > 1);
+  chart.front = 0;
+  pasts.replaceChildren(...chart.older.map((o, k) => h('button', { type: 'button', class: 'on-chart past', test: `older-${k}`, 'aria-pressed': String(!k), onclick: () => { chart.front = k; [...pasts.children].forEach((b, i) => b.setAttribute('aria-pressed', String(i === k))); chart.dirty = true; } }, k ? phrase(o.init) : C.older_latest)));
+  pastAt = null;
+  beat.was = true;
+  if (!reduced()) pasts.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 500 });
   chart.olderOn.set(1, { ms: 500 });
-  olderNote.scrollIntoView({ block: 'nearest' });
+  raise(false);
+}
+
+function layPasts(taken = []) { // each label as near to the end of its line as there is room
+  if (!pasts.childElementCount) return;
+  const off = rect(box);
+  const line = parseFloat(getComputedStyle(pasts.firstChild).fontSize) + 5;
+  const put = [...taken];
+  const p = rect(play);
+  if (p.width) put.push([p.left, p.top, p.width, p.height]);
+  chart.older.forEach((o, k) => {
+    const e = pasts.children[k];
+    const w = e.offsetWidth;
+    const [ex, ey] = [chart.X(o.last), chart.Y(o.end)];
+    let best = null;
+    for (let y = off.top + 2; y < ey - line - 6; y += 4) {
+      for (let x = chart.x0; x <= chart.x1 - w + 1; x += 8) {
+        if (put.some(([a, b, c, d]) => x < a + c + 8 && a < x + w + 8 && y < b + d + 1 && b < y + line + 1)) continue;
+        const far = Math.abs(x + w - 6 - ex) + 1.5 * Math.abs(ey - line - 14 - y);
+        if (!best || far < best[2]) best = [x, y, far];
+      }
+    }
+    best ??= [clamp(ex - w, chart.x0, chart.x1 - w), off.top + 2];
+    const [x, y] = best;
+    put.push([x, y, w, line]);
+    o.label = [clamp(ex, x + 6, x + w - 6), y + line - 3];
+    e.style.transform = `translate(${x - off.left}px,${y - off.bottom}px)`;
+  });
+  chart.dirty = true;
 }
 
 // ------------------------------------------------------------------------------------------------ choosing a place
@@ -496,6 +801,7 @@ list.addEventListener('pointerover', (e) => { const id = e.target.closest?.('but
 scene.el.addEventListener('click', (e) => {
   const [x, y] = [e.clientX, e.clientY];
   if (S.pick) { const p = nearest(x, y, 44); hovered.hidden = true; scene.hover = null; if (p) choose(p.id); else go({ pick: false }); return; }
+  if (S.up) { raise(false); return; }
   if (S.depth !== 2 || scene.kind !== 'wind') return;
   let best = null;
   for (const p of scene.paths) for (const [, a, b] of p.line) { const [u, v] = scene.px(a, b); const d = Math.hypot(u - x, v - y); if (d < 11 && (!best || d < best[0])) best = [d, p.member]; }
@@ -503,15 +809,18 @@ scene.el.addEventListener('click', (e) => {
   showPoint(...scene.map_(x, y));
 });
 function showPoint(x, y) { S.point = { x, y }; pin.hidden = point.hidden = false; tellPoint(); scene.dirty = true; }
-function hidePoint() { S.point = null; hint.textContent = C.point_hint; pin.hidden = point.hidden = true; }
+function hidePoint() { S.point = null; pin.hidden = point.hidden = true; }
 function tellPoint() {
   const u = scene.under(S.point.x, S.point.y);
   if (!u) { hidePoint(); return; }
   const [a, b] = u.wind;
   const row = (name, value) => h('div', {}, `${name} `, h('b', {}, value));
-  point.replaceChildren(row(`${C.layers[0]} ${windFrom(a, b)}`, fmt.unit(Math.hypot(a, b), 1, 'm/s')),
-    ...(u.pressure === undefined ? [] : [row(C.layers[1], fmt.unit(u.pressure, 0, 'hPa')), row(C.layers[2], fmt.unit(u.spread, 1, 'hPa'))]));
-  hint.textContent = W.mean;
+  const [lon, lat] = [S.point.x, ((2 * Math.atan(Math.exp((S.point.y * Math.PI) / 180)) - Math.PI / 2) * 180) / Math.PI];
+  const time = new Date(Date.parse(S.map.times[0]) + scene.t.v * 216e5).toISOString();
+  point.replaceChildren(h('div', { class: 'where' }, cap(phrase(time)), h('br', {}), `${fmt.number(lat, 1)}°B ${fmt.number(lon, 1)}°Đ`),
+    row(`${C.layers[0]} ${windFrom(a, b)}`, fmt.unit(Math.hypot(a, b), 1, 'm/s')),
+    ...(u.pressure === undefined ? [] : [row(C.layers[1], fmt.unit(u.pressure, 0, 'hPa')), row(C.layers[2], fmt.unit(u.spread, 1, 'hPa'))]),
+    h('div', { class: 'small' }, C.grid_note));
 }
 
 // ------------------------------------------------------------------------------------------------ the chart under a finger
@@ -554,7 +863,7 @@ addEventListener('keydown', (e) => {
   byKey = true;
   const r = document.activeElement && document.activeElement !== document.body ? rect(document.activeElement) : null;
   if (r) touch = [r.left + r.width / 2, r.top + r.height / 2];
-  if (e.key === 'Escape') { if (S.pick) go({ pick: false }); else if (S.depth) go({ depth: S.depth - 1 }); }
+  if (e.key === 'Escape') { if (S.up) raise(false); else if (S.pick) go({ pick: false }); else if (S.depth) go({ depth: S.depth - 1 }); }
 }, true);
 
 // ------------------------------------------------------------------------------------------------ names that hang on the map
@@ -577,21 +886,31 @@ scene.follows = (cam) => {
     const [x, y] = scene.px(S.point.x, S.point.y, cam);
     pin.style.transform = `translate(${x}px,${y}px) rotate(45deg)`;
     const [w, hi] = [point.offsetWidth, point.offsetHeight];
-    const left = x + 18 + w < innerWidth - 6 ? x + 18 : x - 18 - w;
-    point.style.transform = `translate(${clamp(left, 6, innerWidth - w - 6)}px,${clamp(y - hi / 2, S.clear.top - 40, Math.max(S.clear.top - 40, innerHeight - S.clear.bottom - hi))}px)`;
+    const c = S.clear;
+    const houses = [placeOf(S.place), scene.two && scene.other].filter(Boolean).map((p) => scene.px(p.x, p.y, cam));
+    const [top_, low] = [labelHigh() + (wide.matches ? 6 : 4), Math.max(labelHigh() + 4, innerHeight - c.bottom - hi + 12)];
+    const from = c.left > 200 ? c.left : 6;
+    const spots = [[x + 18, y - hi / 2], [x - 18 - w, y - hi / 2], [x - w / 2, y + 18], [x - w / 2, y - hi - 18], [innerWidth - w - 6, top_], [innerWidth - w - 6, low], [from, low], [from, top_]].map(([a, b]) => {
+      const [p, q] = [clamp(a, from, innerWidth - w - 6), clamp(b, top_, low)];
+      const over = (m, n, r) => Math.max(0, Math.min(p + w, m + r) - Math.max(p, m - r)) * Math.max(0, Math.min(q + hi, n + r) - Math.max(q, n - r));
+      return [p, q, houses.reduce((t, [m, n]) => t + over(m, n, 26), 0) * 20 + over(x, y, 10) * 3];
+    });
+    const best = spots.reduce((a, b) => (b[2] < a[2] - 1 ? b : a));
+    point.style.transform = `translate(${best[0]}px,${best[1]}px)`;
   }
 };
 let said = null;
+let shared = null;
+let pastAt = null; // where the hour stood when the labels of the earlier forecasts were laid
 function markHours() { // names on the chart follow its lines
   if (!S.runs || !chart.box) return;
   const off = rect(box);
   const t = scene.t.v;
-  const at = (e, x, y) => { e.style.transform = `translate(${x.toFixed(1)}px,${(y - off.bottom).toFixed(1)}px)`; };
-  at(eight, chart.x1 - (eight.wide ||= eight.offsetWidth) - 2, chart.Y(17.2) - 20 * (Number(root.dataset.size) > 1 ? 1.15 : 1));
-  ticks.forEach((e, i) => { const v = [10, 20][i]; e.style.opacity = S.depth === 2 && v < chart.max.v - 1 && (i === 0 || wide.matches) ? '' : 0; at(e, chart.x0 + 2, chart.Y(v) - 7); });
+  const at = (e, x, y) => { e.style.transform = `translate(${(x - off.left).toFixed(1)}px,${(y - off.bottom).toFixed(1)}px)`; };
   const iso = new Date(Date.parse(S.runs.times[0]) + t * 216e5).toISOString();
   const text = cap(phrase(iso));
   if (text !== said) {
+    shared = null;
     said = hour.textContent = text;
     box.setAttribute('aria-valuenow', Math.round(t));
     box.setAttribute('aria-valuetext', text);
@@ -599,10 +918,36 @@ function markHours() { // names on the chart follow its lines
     for (const b of days.children) b.setAttribute('aria-pressed', String(b.dataset.iso === day));
     hour.wide = hour.offsetWidth;
   }
-  at(hour, clamp(chart.X(t) - hour.wide / 2, 4, innerWidth - hour.wide - 4), chart.top.v - 8);
+  const step = clamp(Math.round(t), 0, S.runs.times.length - 1);
+  if (step !== shared) { shared = step; const [A, B] = LEVELS.map((v) => S.runs.wind.filter((w) => w[step] >= v).length); share.textContent = fill(C.share_above, { A, B }); }
+  const k = Number(root.dataset.size) > 1 ? 1.15 : 1;
+  const [hx, hy] = [clamp(chart.X(t) - hour.wide / 2, 4 + (short.matches ? off.left : 0), innerWidth - hour.wide - 4), chart.top.v - 8];
+  at(hour, hx, hy);
+  const taken = [[hx, hy, hour.wide, 24]]; // names give way to the hour and to each other
+  const put = (e, spots, tall = 15 * k) => {
+    const w = (e.wide ||= e.offsetWidth);
+    const spot = spots.find(([x, y]) => !taken.some(([a, b, c, d]) => x < a + c + 5 && a < x + w + 5 && y < b + d && b < y + tall));
+    e.style.opacity = spot ? '' : 0;
+    if (spot) { taken.push([...spot, w, tall]); at(e, ...spot); }
+  };
+  const right = (e) => chart.x1 - (e.wide ||= e.offsetWidth) - 2;
+  const near = chart.x0 + 62 * k;
+  const tall_ = parseFloat(getComputedStyle(six).fontSize);
+  const between = chart.Y(LEVELS[0]) - chart.Y(LEVELS[1]) > tall_;
+  six.classList.toggle('over', !between);
+  const [y8, y6] = [chart.Y(LEVELS[1]) - 17 * k, between ? chart.Y(LEVELS[0]) - tall_ - 1 : chart.Y(LEVELS[0]) + 3];
+  if (pasts.childElementCount) { if (hx !== pastAt || chart.top.moving || chart.left.moving) { pastAt = hx; layPasts(taken); } for (const b of pasts.children) { const r = rect(b); taken.push([r.left, r.top, r.width, r.height]); } }
+  put(eight, [[right(eight), y8], [near, y8]]);
+  put(six, [[right(six), y6], [near, y6]]);
+  ticks.forEach((e, i) => { const v = [10, 20][i]; if (v < chart.max.v - 1) put(e, [[chart.x0 + 2, chart.Y(v) - 7 * k], [chart.x0 + 2, chart.Y(v) + 2]]); else e.style.opacity = 0; });
   const n = later(new Date().toISOString());
-  nowAt.style.visibility = n >= 0 && n <= scene.last && Math.abs(chart.X(t) - chart.X(n)) > (hour.wide + 20) / 2 + (nowAt.wide ||= nowAt.offsetWidth) * (t > n ? 1 : 0) - 10 ? '' : 'hidden';
-  at(nowAt, chart.X(clamp(n, 0, scene.last)) + 5, chart.top.v + 20);
+  if (n >= 0 && n <= scene.last) put(nowAt, [[chart.X(n) + 5, chart.top.v + 3], [chart.X(n) + 5, chart.top.v + 20]]); else nowAt.style.opacity = 0;
+  if (S.other) { // the second place's name on its own line
+    const o = S.other.m.stats;
+    const w = (two.wide ||= two.offsetWidth);
+    const spots = o.p50.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 8).flatMap(([, i]) => [[clamp(chart.X(i) - w / 2, chart.x0, chart.x1 - w), chart.Y(o.p90[i]) - 17 * k], [clamp(chart.X(i) - w / 2, chart.x0, chart.x1 - w), chart.Y(o.p50[i]) + 7]]);
+    put(two, spots.filter(([, y]) => y > chart.top.v && y < chart.base.v - 14));
+  }
 }
 
 // ------------------------------------------------------------------------------------------------ the one clock of this page
@@ -630,8 +975,8 @@ function beat(at) {
 
 let hitsDue = false;
 let laid = 0;
-addEventListener('resize', () => { cancelAnimationFrame(laid); laid = requestAnimationFrame(() => { if (ready && scene.size()) { when.wide = eight.wide = 0; place_(true); markHours(); } }); });
-wide.addEventListener('change', () => { if (ready) place_(true); });
+addEventListener('resize', () => { cancelAnimationFrame(laid); laid = requestAnimationFrame(() => { if (ready && scene.size()) { forgetWidths(); if (S.pick) pickRoom(); place_(true); markHours(); } }); });
+for (const m of [wide, short]) m.addEventListener('change', () => { if (!ready) return; S.up = false; delete root.dataset.up; for (const e of [facts, deep]) e.style.removeProperty('--sheet'); forgetWidths(); place_(true); });
 setInterval(() => { if (!document.hidden && !S.pick) { data.forget(); if (scene.pressure) data.pressure().then((p) => scene.setPressure(p)).catch(() => {}); load(S.place); } }, 10 * 60e3);
 
 window.motKhung = {
@@ -639,8 +984,21 @@ window.motKhung = {
   layer: () => LAYERS[S.layer], busy: () => !ready || waiting > 0 || anyMoving(), frames: () => count,
 };
 
+async function openAddress() {
+  const v = readHash();
+  history.replaceState({ mk: index }, '');
+  S.place = v.place ?? S.place;
+  if (S.place) { const p = placeOf(S.place); scene.hx.set(p.x); scene.hy.set(p.y); scene.hon.set(1); }
+  await load(S.place);
+  go({ depth: v.depth, pick: false });
+  openView(v);
+}
+
 (async () => {
-  if (index) history.replaceState({ mk: index = 0 }, '');
+  const asked = readHash();
+  if (asked) { S.place = asked.place ?? S.place; S.depth = asked.depth; }
+  index = history.state?.mk === S.depth ? S.depth : 0;
+  history.replaceState({ mk: index }, '');
   label();
   setPlaying(false);
   scene.size();
@@ -648,7 +1006,13 @@ window.motKhung = {
   requestAnimationFrame(beat);
   await Promise.race([Promise.all(['400 40px "So Lich"', '700 24px "Alegreya Sans"', '500 24px "Alegreya Sans"'].map((f) => document.fonts.load(f, 'ệ'))), new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
   await load(S.place, true);
+  if (asked) openView(asked);
   ready = true;
+  level();
+  needPressure();
+  showPanel();
+  place_(true);
+  if (asked) address();
   when.wide = when.el.offsetWidth;
   scene.dirty = scene.veilDirty = true;
 })();

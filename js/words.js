@@ -103,5 +103,6 @@ export function howText() {
     'Trang này chỉ nói về gió. Trang không có thông tin về mưa lớn, ngập lụt, nước biển dâng và sạt lở đất. Những thứ đó có thể nguy hiểm hơn gió, nên hãy xem bản tin chính thức.',
     "Trang không hỏi tên tuổi và cũng không theo dõi ai cả. Nơi mình chọn và cỡ chữ chỉ lưu ngay trên máy này thôi.",
     'Bờ biển: Natural Earth.',
+    'KMA / NMSC GK-2A · NOAA Open Data.',
   ];
 }
