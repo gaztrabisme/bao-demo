@@ -117,38 +117,47 @@ vec4 two(vec2 q, float r, float freq, float drawn, float z){ // noise carried ro
   vec4 A = texture(uNoise, vec3(turn(q, a - om * tau.x) * freq, z + salt.x)), B = texture(uNoise, vec3(turn(q, a - om * tau.y) * freq, z + salt.y));
   return clamp(.5 + (A - .5) * w.x + (B - .5) * w.y, 0., 1.);
 }
+float shreds(float t, float r, float n, float m, float z){ // noise many times longer along the arm than across it, carried round
+  vec2 tau, w, salt; phases(tau, w, salt); float om = omega(r), lr = log(max(r, .2));
+  return clamp((texture(uNoise, vec3((t - om * tau.x) / 6.2831853 * n, lr * m, z + salt.x)).a - .5) * w.x + (texture(uNoise, vec3((t - om * tau.y) / 6.2831853 * n, lr * m, z + salt.y)).a - .5) * w.y, -.5, .5);
+}
 void main(){
   vec2 q = (gl_FragCoord.xy / uN * 2. - 1.) * uHalf; float r0 = length(q);
   float pw = uStorm.w, agree = uShape.x; vec2 dir = q / max(r0, .001);
   float side = dot(uShape.zw, dir) * smoothstep(.25, 1.1, r0);                // more cloud where the wind is stronger
   float formed = smoothstep(.34, .72, pw);
-  vec4 pull = two(q, r0, .24, .5, .55); q += (1. - formed) * ((pull.ra - .5) * vec2(.42, .62) - uShape.zw * .55 * smoothstep(1.8, .2, r0)); r0 = length(q); dir = q / max(r0, .001);   // a loose low has no true middle
+  if (formed < 1.) { vec4 pull = two(q, r0, .24, .5, .55); q += (1. - formed) * ((pull.ra - .5) * vec2(.42, .62) - uShape.zw * .55 * smoothstep(1.8, .2, r0)); r0 = length(q); dir = q / max(r0, .001); }   // a loose low has no true middle
   vec4 big = two(q, r0, .21, 1.0, .13), mid = two(q, r0, .62, 1.3, .41), low = two(q, r0, 1.15, .9, .77), tiny = two(q, r0, 2.3, .5, .27);
   float wob = big.a - .5, wob2 = mid.a - .5, r = r0 / (1. + .42 * side);
   r *= 1. + (.34 * wob + .16 * wob2) * smoothstep(.12, 1., r0) * mix(1.7, 1., pw);
   // the arms: rolled along a logarithmic spiral, one leading and lesser ones between
   float th = atan(q.y, q.x), psi = th + mix(1.7, 2.65, formed) * log(max(r, .06)) - uClock * .065 * mix(.4, 1., pw) + mix(4.2, 1.5, formed) * wob;
   float a1 = .5 + .5 * cos(psi), a2 = .5 + .5 * cos(3. * psi + 2.2 + wob * 2.6 + wob2 * 1.6), a3 = .5 + .5 * cos(7. * psi + 1.1 + wob * 5. + wob2 * 3.);
-  float arms = a2 * (.40 + .30 * a1) + a3 * .28 + a1 * .12, grain = low.g * .40 + tiny.g * .60 - .5;
+  float arms = a2 * (.40 + .30 * a1) + a3 * .28 + a1 * .12, grain = low.g * .40 + tiny.g * .60 - .5, ma = mid.a - .5, la = low.a - .5;
+  float t0 = th + mix(1.7, 2.65, formed) * log(max(r0, .06)) + .8 * wob, sh = mix(la, shreds(t0, r0, 4., .42, .35), smoothstep(.30, .85, r0)), sh2 = mix(tiny.a - .5, shreds(t0, r0, 11., 1.1, .65), smoothstep(.30, .85, r0)), soft = sh * .60 + sh2 * .34;
+  float outer = smoothstep(.95, 1.6, r), g = mix(grain, soft, outer);                                    // small heads near the middle, drawn-out shreds further out
   // the shield: whole and dense, its rim eaten away
-  float shield = smoothstep(1.62 + .60 * (arms - .5), .84, r + 1.9 * grain * smoothstep(.5, 1.2, r) - .30 * (mid.r - .5));
+  float shield = smoothstep(1.62 + .60 * (arms - .5), .84, r + 1.9 * mix(grain, soft, .7) * smoothstep(.5, 1.2, r) - .30 * (mid.r - .5));
   shield *= 1. - .55 * smoothstep(.46, .16, arms + (mid.g - .5) * .5) * smoothstep(.62, 1.2, r);
   // the arms further out: many small towers, crowded along the line of the arm and ever fewer outward
-  float crowd = smoothstep(.22, .86, arms + (mid.r - .5) * .42 + .16 * side) * smoothstep(4., 1.3, r);
-  float bands = smoothstep(.0, .34, crowd * .80 - (.50 - 2.3 * grain) * mix(.30, 1., smoothstep(.9, 2.2, r))) * mix(1., .74, smoothstep(1.1, 3., r));
+  float crowd = smoothstep(.22, .86, arms + mix(mid.r - .5, .5 * ma + .9 * sh, outer) * .42 + .16 * side) * smoothstep(4., 1.3, r);
+  float bands = smoothstep(-.10, mix(.50, .86, outer), crowd * .80 - (.44 - 2.1 * g - .5 * grain * outer) * mix(.30, 1., smoothstep(.9, 2.2, r))) * mix(1., .74, smoothstep(1.1, 3., r));
   float whole = max(shield, bands);
-  // a low that has not formed: towers in heaps, in one loose curl, most of them on the windier side
-  float curl = .5 + .5 * cos(psi + .6), heaps = smoothstep(.30, .72, curl * .46 + big.r * .34 + mid.r * .30 + .34 * side) * smoothstep(2.7, .7, r);
-  float patches = smoothstep(.0, .34, heaps * .70 - (.36 - 2.4 * grain) + .10 * (mid.g - .5));
-  float C = mix(patches * .92, whole, formed);
+  // a low that has not formed: one soft mass pushed to the windier side of the middle, and one loose arm that leaves it and thins out
+  vec2 away = uShape.zw / max(length(uShape.zw), .05), qm = q - away * .34;
+  float mass = smoothstep(1.08, .06, length(qm) * (1. - .22 * dot(away, qm / max(length(qm), .001))) + 1.5 * wob + .9 * ma + .7 * sh);
+  float turnOf = th - atan(away.y, away.x + 1e-4), along = mod(turnOf + .75 + 3.1415927, 6.2831853) / 6.2831853;     // 0 where the arm begins, 1 a whole turn on
+  float line = mix(.50, 2.15, along), arm = exp(-pow((r0 - line + .75 * wob + .34 * ma) / mix(.46, .27, along), 2.)) * smoothstep(.0, .20, along) * smoothstep(.90, .36, along);
+  float heaps = 1. - (1. - mass) * (1. - arm * .88), patches = smoothstep(.05, 1.02, heaps + (.80 * sh + .45 * sh2 + .45 * la + .30 * ma) * smoothstep(.0, .25, heaps) * mix(1., .45, smoothstep(.5, 1., mass)));
+  float C = mix(patches * .86, whole, formed);
   // the eye: only in a storm strong enough to have one
   float eye = smoothstep(.52, .86, pw) * mix(.35, 1., smoothstep(.15, .65, agree)), re = mix(.30, .19, pw);
   float re_ = r0 * (1. + .20 * wob2 + .10 * (low.a - .5)), hole = smoothstep(re * .74, re * 1.10, re_);
   C *= mix(1., hole, eye);
   float wall = exp(-pow((r0 - re * 1.65) / .17, 2.)) * eye;
   // how high: a broad flat shield with the wall above it, and single towers of every height beyond
-  float flat_ = shield * formed, H = mix(.34 + .95 * grain + .12 * crowd, .66 + .30 * grain + .20 * (arms - .5) * smoothstep(.25, .9, r) + .16 * (mid.r - .5) + .20 * smoothstep(.62, .85, low.g * .5 + mid.g * .5) * smoothstep(.35, .7, r), flat_);
-  H = mix(H, .40 + 1.0 * grain + .14 * heaps, 1. - formed) + .20 * wall; H *= mix(.80, 1., pw);
+  float flat_ = shield * formed, H = mix(.36 + .95 * g + .14 * crowd, .66 + .30 * grain + .20 * (arms - .5) * smoothstep(.25, .9, r) + .16 * (mid.r - .5) + .20 * smoothstep(.62, .85, low.g * .5 + mid.g * .5) * smoothstep(.35, .7, r), flat_);
+  H = mix(H, .34 + .34 * smoothstep(.0, .7, heaps) + .15 * ma + .08 * sh + .11 * la + .10 * grain, 1. - formed) + .20 * wall; H *= mix(.80, 1., pw);
   H *= mix(1., smoothstep(re * .55, re * 1.55, re_) * .55 + .45, eye);           // the wall leans back like the steps of a stadium
   H *= smoothstep(0., .5, C) * .5 + .5;
   // where ice cloud streams out of the top (its strands are drawn with the light, where the picture is finer)
@@ -178,7 +187,7 @@ export const MARCH = `${HEAD}${FLOW}
 uniform sampler2D uBody, uShade, uBlue; uniform sampler3D uNoise;
 uniform vec2 uRes, uCam, uJit; uniform vec4 uLean; uniform vec3 uSun; uniform float uPix, uScale, uFrame, uAmount; uniform int uSteps;
 out vec4 o;
-mat2 M1, M2, F1, F2; vec2 W, Z; float soft_, lod1, lod2, lodB; // which size of each picture fits, reckoned once: inside a ray that may stop early the chip cannot tell
+mat2 M1, M2, F1, F2; vec2 W, Z; float soft_, loose, pale, lod1, lod2, lodB; // which size of each picture fits, reckoned once: inside a ray that may stop early the chip cannot tell
 vec2 uvOf(vec2 q){ return q * .5 / uHalf + .5; }
 float strands(vec2 q){ // out from the middle, bending the other way than the arms
   float r = max(length(q), .2), lr = log(r), t = atan(q.y, q.x) - .62 * lr * lr * sign(lr) + .25 * lr; vec3 s = vec3(t / 6.2831853, lr, uClock);
@@ -186,14 +195,14 @@ float strands(vec2 q){ // out from the middle, bending the other way than the ar
   float b = textureLod(uNoise, vec3(s.x * 7., s.y * .62 - s.z * .010, .2), 0.).a, c = textureLod(uNoise, vec3(s.x * 19., s.y * .9 - s.z * .018, .6), 0.).a, d = textureLod(uNoise, vec3(s.x * 53., s.y * 1.5 - s.z * .03, .4), 0.).a;
   float v = a * .55 + b * .46 + c * .32 + d * .14 - .235; return mix(.32, smoothstep(.36, .84, v), smoothstep(.7, 1.5, r));
 }
-float rough(vec2 q, float z){ vec4 n = .5 + (textureLod(uNoise, vec3(M1 * q, z * .55 + Z.x), lod1) - .5) * W.x + (textureLod(uNoise, vec3(M2 * q, z * .55 + Z.y), lod1) - .5) * W.y; return clamp(n.g * .80 + n.b * .20, 0., 1.); }
+float rough(vec2 q, float z){ vec4 n = .5 + (textureLod(uNoise, vec3(M1 * q, z * .55 + Z.x), lod1) - .5) * W.x + (textureLod(uNoise, vec3(M2 * q, z * .55 + Z.y), lod1) - .5) * W.y; return clamp(mix(n.g * .80 + n.b * .20, .5 + (n.a - .5) * 1.5, loose), 0., 1.); }
 float billow(vec2 q, float z){ // two sizes of cauliflower; runs that disagree: a softer cloud
   vec4 n = .5 + (textureLod(uNoise, vec3(M1 * q, z * .55 + Z.x), lod1) - .5) * W.x + (textureLod(uNoise, vec3(M2 * q, z * .55 + Z.y), lod1) - .5) * W.y;
   vec4 m = .5 + (textureLod(uNoise, vec3(F1 * q, z * 1.3 + Z.y), lod2) - .5) * W.x + (textureLod(uNoise, vec3(F2 * q, z * 1.3 + Z.x), lod2) - .5) * W.y;
-  return clamp(.5 + (n.g - .5) * .95 + (m.g - .5) * .85 + (m.a - .5) * .25, 0., 1.);
+  return clamp(.5 + mix((n.g - .5) * .95 + (m.g - .5) * .85 + (m.a - .5) * .25, (n.a - .5) * .70 + (n.g - .5) * .45 + (m.a - .5) * .45 + (m.g - .5) * .60, loose), 0., 1.);   // loose cloud is shreds, not heads
 }
 float solid(vec4 b, float z){ float h = z / max(b.g, .02); return b.r * smoothstep(1.05, .60, h) * smoothstep(-.10, .12, h); }
-float bite(float s, float z){ return mix(.98, .50, smoothstep(.25, 1., s)) * soft_; } // rims and tops are eaten most
+float bite(float s, float z){ return mix(mix(.98, .50, smoothstep(.25, 1., s)), mix(.80, .46, smoothstep(.1, .9, s)), loose) * soft_; } // rims and tops are eaten most
 float dens(vec2 q, float z, out vec4 b){
   b = textureLod(uBody, uvOf(q), lodB); float s = solid(b, z); if (s < .01) return 0.;
   s = s * s * (1.6 - .6 * s); float cut = (1. - billow(q, z)) * bite(s, z) + (1. - uAmount) * .9;
@@ -208,17 +217,19 @@ void main(){
   float r = length(q0), a = .8 * log(max(r, .14)), om = omega(r); vec2 tau; phases(tau, W, Z);
   float f = 1.25; vec2 e1 = turn(vec2(1., 0.), a - om * tau.x) * f, e2 = turn(vec2(1., 0.), a - om * tau.y) * f;
   M1 = mat2(e1.x, e1.y, -e1.y, e1.x); M2 = mat2(e2.x, e2.y, -e2.y, e2.x);
-  float b0 = mix(2.1, .5, smoothstep(.8, 1.5, r)) * log(max(r, .14)); e1 = turn(vec2(1., 0.), b0 - om * tau.x) * 3.1; e2 = turn(vec2(1., 0.), b0 - om * tau.y) * 3.1; // the finest strands lie along the arms
+  float b0 = mix(2.1, .5, max(smoothstep(.8, 1.5, r), 1. - smoothstep(.34, .72, uStorm.w))) * log(max(r, .14)); e1 = turn(vec2(1., 0.), b0 - om * tau.x) * 3.1; e2 = turn(vec2(1., 0.), b0 - om * tau.y) * 3.1; // the finest strands lie along the arms
   F1 = mat2(e1.x, e1.y, -e1.y, e1.x); F2 = mat2(e2.x, e2.y, -e2.y, e2.x);
   soft_ = mix(.82, 1., uShape.x); float blur_ = 1.7 * (1. - uShape.x), unit = uPix / uScale / uStorm.z, n3 = float(textureSize(uNoise, 0).x);
   lod1 = max(0., log2(unit * n3 * 1.25) + .2) + blur_; lod2 = max(0., log2(unit * n3 * 3.1) + .2) + blur_; lodB = max(0., log2(unit * float(textureSize(uBody, 0).x) * .5 / uHalf));
+  pale = 1. - smoothstep(.34, .72, uStorm.w); loose = max(pale, .55 * smoothstep(1., 1.6, r));
   float jit = fract(texelFetch(uBlue, ivec2(gl_FragCoord.xy) & 63, 0).r + uFrame * .61803399);
   float out_ = mix(1., .60, smoothstep(1.3, 2.7, r));
-  float T = 1., lit = 0., thin = 0., high = 0., dz = top / float(uSteps); bool iced = false; vec4 b;
-  for (int i = 0; i < uSteps; i++) {
+  int steps = uSteps - int(pale * float(uSteps) * .25 + .5);                  // soft cloud needs fewer looks
+  float T = 1., lit = 0., thin = 0., high = 0., dz = top / float(steps); bool iced = false; vec4 b;
+  for (int i = 0; i < steps; i++) {
     float z = top - (float(i) + jit) * dz; vec2 q = q0 - (z - uLean.w) * lean;
     if (!iced && z < .92) { // the ice cloud is one thin sheet
-      iced = true; float ice = textureLod(uBody, uvOf(q), lodB).b * uAmount * mix(1., 1.35, smoothstep(.8, 1.6, r)); if (ice > .004) ice *= strands(q); float al = 1. - exp(-ice * .66);
+      iced = true; vec4 under = textureLod(uBody, uvOf(q), lodB); float ice = under.b * (1. - .85 * loose * smoothstep(.12, .55, under.r)) * uAmount * mix(1., 1.35, smoothstep(.8, 1.6, r)); if (ice > .004) ice *= strands(q); float al = 1. - exp(-ice * .66);
       float sh = textureLod(uShade, uvOf(q), 0.).r; float l = mix(.62, .96, smoothstep(.97, .6, sh));
       lit += T * al * l; thin += T * al; high += T * al * .92; T *= 1. - al;
     }
@@ -227,9 +238,9 @@ void main(){
     float sh = textureLod(uShade, uvOf(q), 0.).r, open = smoothstep(-.16, .06, z - sh);
     vec4 b1, b2; float n1 = seen(q + uSun.xy * .045, z + uSun.z * .045, b1); b2 = textureLod(uBody, uvOf(q + uSun.xy * .13), lodB); float n2 = solid(b2, z + uSun.z * .13) * .62;
     float t = d * .25 + n1 * .75 + n2 * 1.05, sun = max(exp(-t * 1.0), .66 * exp(-t * .16)) * mix(.12, 1., open);
-    float face = clamp(.95 - 4.2 * (b1.g - b.g) - 1.5 * (b2.g - b.g), .30, 1.25);                 // slopes that look at the light
-    float l = sun * face * 1.95 + .20 * smoothstep(-.1, .8, z) * smoothstep(.1, 1., z / max(b.g, .05)) + .04 * (1. - T);
-    float al = 1. - exp(-d * dz * mix(2.6, mix(12., 34., uShape.x), smoothstep(.20, .85, b.r) * smoothstep(.0, .45, d) * out_));
+    float face = clamp(.95 - mix(4.2, 2.6, loose) * (b1.g - b.g) - 1.5 * (b2.g - b.g), .30, 1.25);                 // slopes that look at the light
+    float l = sun * face * 1.95 + .20 * smoothstep(-.1, .8, z) * smoothstep(.1, 1., z / max(b.g, .05)) + .04 * (1. - T); l *= 1. + .24 * pale;
+    float al = 1. - exp(-d * dz * mix(2.6, mix(12., 34., uShape.x) * mix(1., .42, loose), smoothstep(.20, .85, b.r) * smoothstep(.0, .45, d) * out_));
     lit += T * al * l; thin += T * al * (1. - smoothstep(.0, .30, d)) * open; high += T * al * z; T *= 1. - al;
     if (T < .015) { T = 0.; break; }
   }
@@ -350,9 +361,9 @@ void main(){
     cl = sharp(uCloud, gl_FragCoord.xy / uDpr / uRes, uCloudRes); cl.a = min(cl.a, 1.);
     if (cl.a > .002) {
       float l = cl.r / cl.a, th = cl.g / cl.a, high = cl.b / cl.a;
-      vec2 qh = q - .62 * lean; float rh = length(qh); vec3 fi = fine(qh, uSun.xy, rh); float core = smoothstep(1.5, .7, rh), soft_ = mix(.35, 1., uShape.x);
-      l = l * 1.10 - .03 + mix(.16, .17 * exp(-rh * rh * .55), smoothstep(.40, .75, uStorm.w)) * smoothstep(.10, .40, l) * (1. - th); l += (fi.x * mix(.62, .66, core) + fi.y * mix(1.05, .40, core)) * soft_ * smoothstep(.08, .5, l) * (1. - th);
-      float rim = cl.a * (1. - cl.a) * 4. * smoothstep(.90, .60, cl.a); cl.a = clamp(cl.a + fi.z * rim * 2.6 * soft_ * (1. - th), 0., 1.);                                      // rims frayed by the same small heads
+      vec2 qh = q - .62 * lean; float rh = length(qh); vec3 fi = fine(qh, uSun.xy, rh); float core = smoothstep(1.5, .7, rh), loose = max(1. - smoothstep(.34, .72, uStorm.w), .55 * smoothstep(1., 1.6, rh)), soft_ = mix(.35, 1., uShape.x);
+      l = l * 1.10 - .03 + mix(.24, .17 * exp(-rh * rh * .55), smoothstep(.40, .75, uStorm.w)) * smoothstep(.10, .40, l) * (1. - th); l += (fi.x * mix(mix(.62, .66, core), .34, loose) + fi.y * mix(mix(1.05, .40, core), .42, loose)) * soft_ * smoothstep(.08, .5, l) * (1. - th);
+      float rim = cl.a * (1. - cl.a) * 4. * smoothstep(.90, .60, cl.a); cl.a = clamp(cl.a + fi.z * rim * mix(2.6, .9, loose) * soft_ * (1. - th), 0., 1.);                                      // rims frayed by the same small heads
       vec3 e = egg(l); e = mix(e, vec3(.62, .60, .52) * (.35 + .75 * l), th * .65);                                      // the veil is cooler and lets the sea through
       e *= .975 + .05 * N(m * exp2(k) * 1.1).r; e += vec3(.05, .036, .014) * gloss * l;
       float a = cl.a * uOn.w; col = mix(col, e, a);
