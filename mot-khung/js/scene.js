@@ -1,6 +1,9 @@
 // The one painting. It is made once and never leaves; a camera travels over it. Boards are painted by the same hand as
 // today's front (sea/ground.js) for the view that is being travelled to, and mixed under the moving camera; the
 // strokes live in map degrees, so they keep blowing on the way.
+// Where there is a graphics chip with WebGL2, that painting is only the first one: the sky (weather.js: ground, wind, cloud,
+// pressure, ways in one canvas) is made ready behind it, comes in over it and then paints alone. Without it, without
+// an answer ('lines'), or when the chip lets go, the painting below goes on as it always did.
 import { Field, loadCoast, mercY, clamp, between, dice } from '../../js/sea/geo.js';
 import { paintBoard, isWeak } from '../../js/sea/ground.js';
 import { Strokes, LeafBrush } from '../../js/sea/strokes.js';
@@ -37,6 +40,10 @@ export class Scene {
     this.veil = either(Veil, PlainVeil, 'veil');
     this.brush = either(LeafBrush, PlainStrokes, 'strokes');
     this.el = h('div', { class: 'painting', test: 'painting', role: 'img' }, this.mix.canvas, this.brush.canvas, this.over, this.names, this.veil.canvas, this.ghost);
+    this.sky = null; // Weather, once it is asked for
+    this.skyOn = 0; // 0: the painting below; 1: the sky is coming in over it; 2: the sky alone
+    this.look = 'storm';
+    this.chosen = null; // the run whose storm and way are shown
     this.weak = this.mix instanceof PlainMix || isWeak(this.mix.gl); // no graphics chip: the processor paints, smaller and less often
     this.isles = ISLES.map((i) => ({ x: i.x, y: i.y, el: h('span', { class: 'name isle' }, i.name) }));
     this.names.append(...this.isles.map((i) => i.el));
@@ -76,6 +83,7 @@ export class Scene {
     this.size();
     if (!this.plates.length) return;
     this.plates.splice(0).forEach((p) => p.alpha.drop());
+    if (this.skyOn === 2) return;
     this.base();
     this.board(this.goal, 0);
     if (this.pressure && this.at_ !== null) this.refield();
@@ -97,6 +105,59 @@ export class Scene {
     return true;
   }
 
+  // ---- the sky
+  async openSky() { // once, after the first words: nothing here holds the page up
+    if (this.skyAsked || this.weak) return;
+    this.skyAsked = performance.now();
+    try {
+      const { Weather } = await import('./weather.js');
+      const canvas = h('canvas', { class: 'sky', 'aria-hidden': 'true' });
+      const gone = () => { this.land(); canvas.style.opacity = 0; };
+      const sky = new Weather(canvas, { coast: this.coast, onLost: gone, onFail: (e) => { console.warn(e); gone(); this.skyFailed = true; } });
+      this.brush.canvas.after(canvas);
+      sky.setMap(this.kind === 'wind' ? this.map : null);
+      sky.need(this.fewest);
+      if (this.pressure) sky.setPressure(this.pressure);
+      this.sky = sky;
+    } catch (e) { console.warn(e); this.skyFailed = true; }
+  }
+  // the first pictures of the sky are still on the way: the page counts as busy, but never for long
+  get rising() { return !this.weak && !this.skyFailed && this.kind === 'wind' && this.skyOn < 2 && !this.sky?.dead && !(performance.now() - this.skyAsked > 6000); }
+  heaven(dt, blowing, cam) {
+    const { sky } = this;
+    if (!sky || sky.dead || this.kind !== 'wind') return;
+    const now = reduced();
+    sky.camera(cam, this.w, this.h, Math.min(devicePixelRatio || 1, 2));
+    sky.time(clamp(this.t.v, 0, this.last));
+    sky.home(this.hx.v, this.hy.v, this.hon.v);
+    sky.calm(!blowing);
+    sky.choose(this.chosen, { now });
+    sky.mode(this.look, { now });
+    const drawn = sky.draw(dt);
+    if (this.skyOn === 2 || (!this.skyOn && !drawn)) return; // at rest it draws nothing, and is there all the same
+    const at = performance.now();
+    if (!this.skyOn) { this.skyOn = 1; this.skyAt = at; const ms = now ? 160 : 700; this.skyFull = at + ms; Object.assign(sky.canvas.style, { transition: `opacity ${ms}ms ease-in-out`, opacity: 1 }); this.dirty = true; } else if (at > this.skyFull + 40) {
+      this.skyOn = 2;
+      this.mix.canvas.hidden = this.brush.canvas.hidden = true;
+      this.dirty = true;
+    }
+  }
+  land() { // back to the painting below, for the view and hour that are shown
+    if (!this.skyOn) return;
+    const alone = this.skyOn === 2;
+    this.skyOn = 0;
+    if (this.sky) Object.assign(this.sky.canvas.style, { transition: 'none', opacity: 0 });
+    this.mix.canvas.hidden = false;
+    if (!alone || !this.plates.length) return;
+    this.at_ = null;
+    if (this.kind === 'wind') { this.blend(clamp(this.t.v, 0, this.last)); this.strokes.storm = this.storm_; this.strokes.view(this.goal, this.w, this.h, this.weak ? 0.5 : 1); }
+    this.plates.splice(0).forEach((p) => this.free(p));
+    this.base();
+    this.board(this.goal, 0);
+    this.veilDirty = true;
+  }
+  get storm3() { this.sky?.resolve(); return this.skyOn ? this.sky.storm : this.storm_; } // the storm as it is drawn at this hour
+
   // ---- what the numbers give to paint. kind 'wind', or 'lines' when there is no answer
   async load(map) {
     this.coast ??= await loadCoast();
@@ -109,14 +170,18 @@ export class Scene {
     this.last = this.kind === 'wind' ? map.times.length - 1 : 0;
     this.strokes ??= new Strokes(this.coast);
     this.field = null;
-    this.at_ = null;
-    if (this.kind === 'wind') { this.blend(clamp(this.t.v, 0, this.last)); this.strokes.blow(this.field); this.strokes.storm = this.storm_; }
+    this.at_ = this.painted = null;
+    if (this.kind === 'wind') { this.blend(clamp(this.t.v, 0, this.last)); this.strokes.blow(this.field); this.strokes.storm = this.storm_; } else this.land();
+    this.sky?.setMap(this.kind === 'wind' ? map : null);
   }
   fieldAt(i) { if (!this.fields.has(i)) this.fields.set(i, new Field(this.map.wind, i)); return this.fields.get(i); }
   centres(t) { return this.paths.map((p) => centreAt(p, t)).filter(Boolean); }
   members(i) { return new Set(this.paths.filter((p) => centreAt(p, i)).map((p) => p.member)).size; }
-  need(n) { this.fewest = n; this.storms.clear(); this.at_ = null; }
+  need(n) { this.sky?.need(n); this.fewest = n; this.storms.clear(); this.at_ = null; }
+  get stormy() { return Array.from({ length: this.last + 1 }, (_, i) => this.storm(i)).some(Boolean); }
+  ownStorm(i) { return this.chosen !== null && this.skyOn && this.sky.storms ? this.sky.storms.at(i, this.chosen) : null; }
   storm(i) {
+    if (this.skyOn && this.sky.storms) { const s = this.sky.storms.at(i, null); return s && s.much > 0.03 ? s : null; } // the same storm that is painted
     if (!this.storms.has(i)) this.storms.set(i, this.findStorm(this.centres(i), i));
     return this.storms.get(i);
   }
@@ -163,13 +228,13 @@ export class Scene {
     return true;
   }
 
-  setPressure(p) { this.pressure = p; this.kept = null; if (this.kind === 'wind' && this.at_ !== null) { const t = this.at_; this.at_ = null; this.blend(t); this.dirty = true; } }
+  setPressure(p) { this.sky?.setPressure(p); this.pressure = p; this.kept = null; if (this.kind === 'wind' && this.at_ !== null) { const t = this.at_; this.at_ = null; this.blend(t); this.dirty = true; } }
   whose(member) {
     if (member === this.member) return;
     [this.before, this.member] = [this.member, member];
     this.ownOn.set(0, { now: true });
     this.ownOn.set(1, { ms: 420 });
-    if (this.pressure && this.at_ !== null) this.refield();
+    if (this.pressure && this.at_ !== null && this.skyOn < 2) this.refield();
   }
   refield() { const i = Math.min(Math.floor(this.at_), Math.max(0, this.last - 1)); this.inlayField(i, this.at_ - i); this.dirty = true; }
   numbers(member) { // hPa of the mean or of one run, by step and place
@@ -212,6 +277,7 @@ export class Scene {
   // the numbers under a point: mean wind of the runs, mean pressure and how far the runs differ
   under(x, y) {
     if (this.kind !== 'wind') return null;
+    if (this.skyOn) return this.sky.under(x, y);
     const out = { wind: this.field.at(x, y, [0, 0]) };
     const f = this.field;
     if (x < f.west || x > f.west + f.width || y < f.south || y > f.south + f.height) return null;
@@ -245,6 +311,10 @@ export class Scene {
       this.cy.set(cam.y, { now });
       this.cs.set(Math.log(cam.s), { now });
     }
+    if (this.skyOn === 2) { this.dirty = true; return; }
+    const key = [this.w, this.h, this.kind, this.at_, cam.x, cam.y, cam.s].join();
+    if (now && key === this.painted && this.plates.length) { this.dirty = true; return; } // the very same view: painted already
+    this.painted = now ? key : null;
     if (now) { this.strokes.view(cam, this.w, this.h, this.weak ? 0.5 : 1); this.plates.splice(0).forEach((p) => this.free(p)); }
     if (!this.plates.length) this.base();
     if (!same || now) this.board(this.goal, now ? 0 : 480, now ? 0 : 90);
@@ -256,7 +326,7 @@ export class Scene {
     const s = clamp(this.w / 34, 22, 40);
     const p = this.plates[0] ?? { tex: this.mix.texture(), alpha: new Soft(1) };
     Object.assign(p, { cam: { x: WHOLE.x, y: WHOLE.y, s }, w: Math.round(WHOLE.w * s), h: Math.round(WHOLE.h * s) });
-    this.mix.upload(p.tex, paintBoard(this.coast, this.view(p.cam, p.w, p.h, 1)));
+    this.mix.upload(p.tex, paintBoard(this.coast, this.view(p.cam, p.w, p.h, this.weak ? 0.28 : 1)));
     this.plates[0] = p;
   }
   board(cam, ms = 300, wait = 0) {
@@ -293,8 +363,11 @@ export class Scene {
     if (!this.coast) return;
     const cam = this.cam;
     const travel = this.cx.moving || this.cy.moving || this.cs.moving;
-    const turned = this.kind === 'wind' && this.blend(clamp(this.t.v, 0, this.last));
-    if (turned) {
+    this.heaven(dt, blowing, cam);
+    const alone = this.skyOn === 2;
+    const hour = clamp(this.t.v, 0, this.last);
+    const turned = this.kind === 'wind' && (alone ? hour !== this.at_ : this.blend(hour));
+    if (alone) { this.at_ = hour; this.rough = 0; } else if (turned) {
       const { strokes } = this;
       const had = strokes.storm;
       strokes.storm = this.storm_;
@@ -303,16 +376,16 @@ export class Scene {
       if (!this.weak) this.again(this.plates[this.plates.length - 1], this.w > 700 ? Math.min(0.85, this.dpr) : 1);
       else if (this.rough_ = ((this.rough_ ?? 0) + 1) % 6) this.dirty = true; else this.again(this.plates[this.plates.length - 1], 0.5);
     } else if (this.rough && ++this.rough > 8 && !travel) { this.rough = 0; this.base(); this.board(this.goal, 220).alpha.quiet = true; } // the same picture, painted finely
-    if (this.ownOn.moving && this.pressure) { this.refield(); this.sharing = true; } else if (this.sharing) { this.sharing = false; this.refield(); }
+    if (alone) this.sharing = false; else if (this.ownOn.moving && this.pressure) { this.refield(); this.sharing = true; } else if (this.sharing) { this.sharing = false; this.refield(); }
     const calm = !travel && !turned && !this.sand.moving && !this.ownOn.moving && this.inlay[1] === 1; // the numbers on the lines are written when all is at rest
     if (calm !== this.numbered) { this.numbered = calm; this.dirty = true; }
     const top = this.plates[this.plates.length - 1];
-    if (this.plates.length > 2 && !top.alpha.moving && !travel) { this.plates.splice(1, this.plates.length - 2).forEach((p) => this.free(p)); this.dirty = true; }
+    if (!alone && this.plates.length > 2 && !top.alpha.moving && !travel) { this.plates.splice(1, this.plates.length - 2).forEach((p) => this.free(p)); this.dirty = true; }
 
     const { w, h: hi, dpr } = this;
     const [hx, hy] = this.px(this.hx.v, this.hy.v, cam);
-    const fresh = travel || turned || this.dirty || top.alpha.moving || this.sand.moving || this.hon.moving || this.hx.moving;
-    if (fresh) {
+    const fresh = travel || turned || this.dirty || (!alone && top.alpha.moving) || this.sand.moving || this.hon.moving || this.hx.moving;
+    if (fresh && !alone) {
       this.mix.draw({ w, h: hi, dpr, cam, plates: this.plates, layers: this.inlay, touch: this.touch, sand: this.sand.v, home: [hx, hy, this.kind === 'wind' ? this.hon.v : 0] });
     }
     if (fresh || this.pathsOn.moving || this.placesOn.moving || this.lit.moving) this.drawOver(cam);
@@ -324,8 +397,8 @@ export class Scene {
     if (fresh) this.nameThings(cam, hx, hy);
     this.dirty = false;
 
-    this.brush.canvas.hidden = this.kind !== 'wind';
-    if (this.kind !== 'wind') return;
+    this.brush.canvas.hidden = alone || this.kind !== 'wind';
+    if (this.brush.canvas.hidden) return;
     const st = this.strokes;
     if (travel) this.follow(cam);
     Object.assign(st, { cam, w, h: hi });
@@ -333,7 +406,9 @@ export class Scene {
     if (!st.list.length) st.view(cam, w, hi, this.weak ? 0.5 : 1);
     this.owed = (this.owed ?? 0) + dt;
     if (!blowing && !fresh) return;
-    if (idle && !fresh && this.owed < 0.028) return; // the wind alone needs no more than thirty pictures a second
+    this.beat = (this.beat ?? 0.03) * 0.9 + Math.min(dt, 0.12) * 0.1;
+    // the wind alone needs no more than thirty pictures a second; where the processor paints, only as many as leave it time for a tap
+    if (idle && !fresh && this.owed < (this.weak ? clamp(3 * this.beat, 0.066, 0.2) : 0.028)) return;
     if (blowing) st.step(Math.min(this.owed, 0.12));
     this.owed = 0;
     this.brush.canvas.style.opacity = this.strong.v.toFixed(3);
@@ -357,7 +432,7 @@ export class Scene {
     const Y = (y) => hi / 2 - (y - cam.y) * cam.s;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, hi);
-    const on = this.pathsOn.v;
+    const on = this.skyOn ? 0 : this.pathsOn.v; // the sky draws the ways itself
     if (on > 0.01) {
       const t = this.t.v;
       const main = this.inlay[1] === 3 ? 1.9 : 0.8;
@@ -402,7 +477,7 @@ export class Scene {
       const R = on * (Math.hypot(w, hi) + 80);
       if (this.pathsOn.moving) { ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(blob(), this.from[0] - R * 1.25, this.from[1] - R * 1.25, R * 2.5, R * 2.5); ctx.globalCompositeOperation = 'source-over'; }
     }
-    if (this.numbered && this.inlayGrid) this.hPa(ctx, cam);
+    if (this.numbered && (this.skyOn ? this.pressure : this.inlayGrid)) this.hPa(ctx, cam);
     drawIsles(ctx, (x, y) => [X(x), Y(y)], cam.s, this.kind === 'lines');
     const dots = this.placesOn.v;
     if (dots > 0.01) {
@@ -418,7 +493,7 @@ export class Scene {
 
   // each line of equal pressure says its number, where a few rays from the middle of the storm cross it
   hPa(ctx, cam) {
-    const [g, c] = [this.inlayGrid, this.clear ?? { left: 0, right: 0, top: 0, bottom: 0 }];
+    const [g, c] = [this.skyOn ? this.sky.grid : this.inlayGrid, this.clear ?? { left: 0, right: 0, top: 0, bottom: 0 }];
     const at = (x, y) => {
       const [m, n] = this.map_(x, y, cam);
       const [u, v] = [((m - g.lon0) / g.w) * (g.W - 1), ((n - g.south) / g.height) * (g.H - 1)];
@@ -448,8 +523,8 @@ export class Scene {
         const line = Math.floor(Math.max(p, was) / step) * step;
         const crossed = line > Math.min(p, was);
         was = p;
-        if (!crossed || x < free[0] + 16 || x > free[2] - 16 || y < free[1] + 8 || y > free[3] - 10) continue;
-        if (Math.hypot(house[0] - x, house[1] - y) < 40 || put.some(([a, b, l]) => Math.hypot(a - x, b - y) < (l === line ? 150 : 46))) continue;
+        if (!crossed || x < free[0] + 16 || x > free[2] - 16 || y < free[1] + 8 || y > free[3] - 10 || (x > this.w - 118 && y < c.top + 34)) continue; // nor under the buttons in the corner
+        if (Math.hypot(house[0] - x, house[1] - y) < (wide ? 58 : 40) || put.some(([a, b, l]) => Math.hypot(a - x, b - y) < (l === line ? 150 : 46))) continue;
         put.push([x, y, line]);
         const text = put.length === 1 ? `${line}\u00a0hPa` : String(line);
         ctx.strokeStyle = 'rgb(18 8 5 / .85)';
@@ -487,7 +562,8 @@ export class Scene {
     if (!this.w || !this.plates.length) return;
     const ctx = this.ghost.getContext('2d');
     ctx.clearRect(0, 0, this.ghost.width, this.ghost.height);
-    for (const c of [this.mix.canvas, this.brush.canvas, this.over, this.veil.canvas]) if (!c.hidden) { ctx.globalAlpha = c === this.brush.canvas ? this.strong.v : 1; ctx.drawImage(c, 0, 0, this.ghost.width, this.ghost.height); }
+    if (this.skyOn) ctx.drawImage(this.sky.snapshot(), 0, 0, this.ghost.width, this.ghost.height);
+    for (const c of [...(this.skyOn ? [] : [this.mix.canvas, this.brush.canvas]), this.over, this.veil.canvas]) if (!c.hidden) { ctx.globalAlpha = c === this.brush.canvas ? this.strong.v : 1; ctx.drawImage(c, 0, 0, this.ghost.width, this.ghost.height); }
     ctx.globalAlpha = 1;
     this.ghost.getAnimations().forEach((a) => a.cancel());
     this.ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, easing: 'linear' });

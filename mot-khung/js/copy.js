@@ -54,6 +54,9 @@ export const C = {
   "compare": "So sánh nơi khác",
   "stop_compare": "Ngừng so sánh",
   "share_above": "{A} trên 64 lượt gió từ cấp 6, {B} lượt từ cấp 8",
-  "stale_place": "Thông tin tại {P} đã cũ"
+  "stale_place": "Thông tin tại {P} đã cũ",
+  "differ_line": "Trong viền vàng, các lượt chạy lệch nhau hơn 2 hPa",
+  "mean_wind_only": "Các đường gió vẫn hiện trung bình của cả 64 lượt chạy.",
+  "cloud_drawn": "Đám mây là hình vẽ, vị trí và sức mạnh đều theo dự báo."
 };
 export const fill = (s, v) => s.replace(/\{(\w)\}/g, (_, k) => v[k]);

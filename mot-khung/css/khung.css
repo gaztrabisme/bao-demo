@@ -25,6 +25,7 @@ button { border: 0; padding: 0; background: none; cursor: pointer; touch-action:
 /* ---- the painting */
 .painting { position: fixed; inset: 0; overflow: hidden; touch-action: manipulation; }
 .painting canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.painting .sky { opacity: 0; pointer-events: none; }
 .painting .ghost { opacity: 0; pointer-events: none; }
 .painting .veil { pointer-events: none; }
 .names { position: absolute; inset: 0; pointer-events: none; }
@@ -111,8 +112,12 @@ button { border: 0; padding: 0; background: none; cursor: pointer; touch-action:
 .link { min-height: 44px; font-weight: 700; color: var(--gold); text-decoration: underline; text-underline-offset: .2em; text-decoration-thickness: 1.5px; display: inline-flex; align-items: center; }
 .run-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .run-head .link { min-height: 40px; margin: -9px 0; }
 .key { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--egg); white-space: nowrap; margin-right: 7px; } .key i { width: 30px; height: 9px; } .map-note { font-size: calc(14.2px * var(--k)); line-height: 1.2; }
-[data-k="1"] i { background: linear-gradient(90deg, #f0a03a, #b8381a 40%, #5b1a10 70%, #0c2022); }
-[data-k="2"] i { background: repeating-linear-gradient(80deg, transparent 0 3px, rgb(20 8 4 / .9) 3px 4px), linear-gradient(90deg, #2a140b, #f1e5c8); }
+/* the colours of shaders.js, a little lighter: what is lit on the map lies flat here; the gold line of the second stands at 2 hPa */
+[data-k] i { box-shadow: 0 0 0 1px rgb(255 243 214 / .28); }
+[data-k="1"] i { background: linear-gradient(90deg, #2a0b07, #7d2c17 44%, #8e6530 76%, #4f6040 95%, #1b4d44); }
+[data-k="2"] i { background: linear-gradient(90deg, transparent 19%, #ffc94f 19% 24%, transparent 24%), linear-gradient(90deg, #0a211d, #2f3a2a 20%, #5f6248 40%, #a69c73 70%, #e3d9b2); }
+[data-k="1"].plain i { background: linear-gradient(90deg, #f0a03a, #b8381a 40%, #5b1a10 70%, #0c2022); }
+[data-k="2"].plain i { background: repeating-linear-gradient(80deg, transparent 0 3px, rgb(20 8 4 / .9) 3px 4px), linear-gradient(90deg, #2a140b, #f1e5c8); }
 
 /* ---- the one drawing */
 .chart-ink { position: fixed; z-index: 2; left: 0; right: 0; bottom: var(--foot); width: 100%; height: var(--ink, 430px); pointer-events: none; }

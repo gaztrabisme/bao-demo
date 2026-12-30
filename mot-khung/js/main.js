@@ -167,10 +167,14 @@ function sayRun() {
 }
 function sayMap() { // what the map shows, in one line, with the key of its colours
   const ownRun = S.layer === 1 && S.run !== null;
-  const key = S.layer === 1 ? ['992', `1014${NB}hPa`] : S.layer === 2 ? ['0', `6${NB}hPa`] : null;
-  const line = S.layer === 2 ? C.spread_note : ownRun ? fill(C.one_run_note, { N: S.run + 1 }) : C.mean_note;
-  mapNote.replaceChildren(...[key && h('span', { class: 'key', 'data-k': S.layer }, key[0], h('i', {}), key[1]), line].filter(Boolean));
-  lowNote.hidden = S.layer !== 1;
+  const flat = scene.weak || scene.skyFailed; // the older painting, with its own colours and no gold line
+  const key = S.layer === 1 ? (flat ? ['992', `1014${NB}hPa`] : ['970', `1010${NB}hPa`]) : S.layer === 2 ? ['0', `${flat ? 6 : 10}${NB}hPa`] : null;
+  const clouds = !flat && scene.kind === 'wind' && scene.stormy;
+  const line = S.layer === 2 ? (flat ? C.spread_note : `${C.differ_line}.`) : ownRun ? fill(C.one_run_note, { N: S.run + 1 })
+    : [S.layer === 0 && clouds && C.cloud_drawn, S.run !== null && S.layer !== 1 ? C.mean_wind_only : C.mean_note].filter(Boolean).join(' ');
+  mapNote.replaceChildren(...[key && h('span', { class: flat ? 'key plain' : 'key', 'data-k': S.layer }, key[0], h('i', {}), key[1]), line].filter(Boolean));
+  lowNote.hidden = S.layer !== 1 && (flat || S.layer !== 2);
+  lowNote.textContent = S.layer === 2 ? C.spread_note : C.pressure_note;
   scene.whose(ownRun ? S.run : null);
   fit();
 }
@@ -286,8 +290,11 @@ function placeTwin() {
   const word = S.other ? other.querySelector('.top span') : sayNow().querySelector?.('.home')?.closest('.w');
   if (!word) return;
   const o_ = S.other ? other : say;
-  const from = { left: o_.offsetLeft, top: o_.offsetTop }; // where the name will stand when it has arrived
-  const name = { left: from.left + word.offsetLeft, top: from.top + word.offsetTop, height: word.offsetHeight, right: from.left + word.offsetLeft + word.offsetWidth };
+  const row = word.closest('.top');
+  const end = [...row.children].filter((e) => e.textContent.trim()).pop() ?? word; // the button stands after the whole line, not only after the name
+  const from = { left: o_.offsetLeft + row.offsetLeft, top: o_.offsetTop + row.offsetTop }; // where the name will stand when it has arrived
+  const text = end.querySelector('.home > span') ?? end;
+  const name = { top: from.top + text.offsetTop, height: text.offsetHeight, right: from.left + end.offsetLeft + end.offsetWidth };
   const w = twin.offsetWidth;
   const edge = parseFloat(getComputedStyle($('.foot')).paddingLeft);
   const mid = name.top + name.height / 2 - 22;
@@ -362,16 +369,44 @@ function camera(clear) {
   const stormAt = (i) => { const s = scene.storm(i); if (s) { const r = 1.2 + 1.6 * s.much; must.push([s.x - r, s.y - r], [s.x + r, s.y + r]); } return s; };
   const seaward = () => must.push([Math.max(home.x + 7.5, 111), clamp(home.y - 3, mercY(9.5), mercY(17.5))]);
   if (S.depth === 0) { if (!stormAt(S.step)) seaward(); return scene.frame(must, clear, { most: wide.matches ? 84 : clamp(innerWidth / 9, 38, 84) }); }
-  // deeper, the hours can be moved: the whole way of the storm belongs in the frame
-  const any = Array.from({ length: scene.last + 1 }, (_, i) => scene.storm(i)).filter(Boolean);
-  any.forEach((s) => must.push([s.x - 1.4, s.y - 1.4], [s.x + 1.4, s.y + 1.4]));
-  if (!any.length) seaward();
-  if (S.depth === 2) {
-    const all = scene.paths.flatMap((p) => p.line);
-    if (all.length) { const cut = (k, q) => all.map((c) => c[k]).sort((a, b) => a - b)[Math.floor((all.length - 1) * q)]; must.push([cut(1, 0.06), cut(2, 0.06)], [cut(1, 0.94), cut(2, 0.94)]); }
-    if (wide.matches || !all.length) must.push([105, mercY(wide.matches ? 8.4 : 12)], [114.6, mercY(20)]); // a phone has no height for the whole sea and the runs
+  // deeper, the hours can be moved: home, the storm at this hour and the way of the next day. Without a storm, the whole sea.
+  const from = stormNear(scene.t.to);
+  if (from === null) {
+    seaward();
+    if (S.depth === 2) must.push([105, mercY(wide.matches ? 8.4 : 12)], [114.6, mercY(20)]);
+    return scene.frame(must, clear, { most: 60, wide: true });
   }
-  return scene.frame(must, clear, { most: 60, wide: true });
+  stormAt(from);
+  const own = scene.ownStorm(from); // a chosen run has its own storm, somewhere else
+  if (own) must.push([own.x - 1.6, own.y - 1.6], [own.x + 1.6, own.y + 1.6]);
+  for (let i = from + 1; i <= Math.min(from + 4, scene.last); i++) { const s = scene.storm(i); if (s) must.push([s.x - 0.9, s.y - 0.9], [s.x + 0.9, s.y + 0.9]); }
+  if (S.depth === 2) {
+    const next = scene.paths.flatMap((p) => p.line).filter(([t]) => t >= from && t <= from + 4);
+    const cut = (k, q) => next.map((c) => c[k]).sort((a, b) => a - b)[Math.floor((next.length - 1) * q)];
+    if (next.length > 20) must.push([cut(1, 0.12), cut(2, 0.12)], [cut(1, 0.88), cut(2, 0.88)]);
+  }
+  return scene.frame(must, clear, { most: wide.matches ? 84 : 48, wide: true });
+}
+function stormNear(t) { // the step nearest to an hour at which there is a storm
+  const all = Array.from({ length: scene.last + 1 }, (_, i) => i).filter((i) => scene.storm(i));
+  return all.length ? all.reduce((a, b) => (Math.abs(b - t) < Math.abs(a - t) ? b : a)) : null;
+}
+// The camera stands still while the hours pass, and moves on only when the storm is about to leave what is seen.
+function keepStorm() {
+  if (!S.depth || S.pick || scene.kind !== 'wind' || waiting || !S.clear) return;
+  const i = Math.round(scene.t.v);
+  const key = `${i}/${scene.chosen}`;
+  if (key === keepStorm.at) return;
+  keepStorm.at = key;
+  const s = scene.ownStorm(i) ?? scene.storm(i);
+  if (!s || s.much < 0.5) return; // what is left of it over the mountains is not followed
+  const [x, y] = scene.px(s.x, s.y, scene.goal);
+  const edge = (0.7 + 0.5 * s.much) * scene.goal.s;
+  const c = S.clear;
+  if (x - edge > c.left && x + edge < innerWidth - c.right + 30 && y - edge > c.top - 30 && y + edge < innerHeight - c.bottom + 12) return;
+  if (reduced()) scene.still();
+  scene.aim(camera(c));
+  beat.was = true;
 }
 const later = (iso) => (Date.parse(iso) - Date.parse(S.runs?.times?.[0] ?? S.map?.times?.[0] ?? iso)) / 216e5; // in steps of six hours
 function layDays() {
@@ -472,6 +507,8 @@ function dress() { // attributes and coats that follow from the state
   scene.placesOn.set(S.pick ? 1 : 0);
   scene.islesOn.set(S.pick || S.depth === 2 ? 1 : 0);
   scene.layer(all && scene.kind === 'wind' ? S.layer : 0, touch);
+  scene.look = all ? LAYERS[S.layer] : 'storm';
+  scene.chosen = all ? S.run : null;
   if (S.depth === 0 || S.pick) raise(false);
   if (S.other) root.dataset.two = ''; else delete root.dataset.two;
   scene.two = !!S.other && S.depth > 0 && !S.pick;
@@ -700,6 +737,7 @@ function setRun(k) {
   if (k === null) setTimeout(() => { if (S.run === null) { chart.run = scene.run = null; chart.dirty = scene.dirty = true; } }, reduced() ? 0 : 400);
   chart.dirty = scene.dirty = true;
   chart.mark();
+  scene.chosen = S.depth === 2 && !S.pick ? k : null;
   sayRun();
   sayMap();
   address();
@@ -804,18 +842,19 @@ scene.el.addEventListener('click', (e) => {
   if (S.up) { raise(false); return; }
   if (S.depth !== 2 || scene.kind !== 'wind') return;
   let best = null;
-  for (const p of scene.paths) for (const [, a, b] of p.line) { const [u, v] = scene.px(a, b); const d = Math.hypot(u - x, v - y); if (d < 11 && (!best || d < best[0])) best = [d, p.member]; }
+  if (S.layer === 3 || (S.layer === 0 && !scene.skyOn)) for (const p of scene.paths) for (const [, a, b] of p.line) { const [u, v] = scene.px(a, b); const d = Math.hypot(u - x, v - y); if (d < 11 && (!best || d < best[0])) best = [d, p.member]; }
   if (best && S.runs) { hidePoint(); setRun(best[1]); return; }
   showPoint(...scene.map_(x, y));
 });
 function showPoint(x, y) { S.point = { x, y }; pin.hidden = point.hidden = false; tellPoint(); scene.dirty = true; }
 function hidePoint() { S.point = null; pin.hidden = point.hidden = true; }
+const latOf = (y) => ((2 * Math.atan(Math.exp((y * Math.PI) / 180)) - Math.PI / 2) * 180) / Math.PI;
 function tellPoint() {
   const u = scene.under(S.point.x, S.point.y);
   if (!u) { hidePoint(); return; }
   const [a, b] = u.wind;
   const row = (name, value) => h('div', {}, `${name} `, h('b', {}, value));
-  const [lon, lat] = [S.point.x, ((2 * Math.atan(Math.exp((S.point.y * Math.PI) / 180)) - Math.PI / 2) * 180) / Math.PI];
+  const [lon, lat] = [S.point.x, latOf(S.point.y)];
   const time = new Date(Date.parse(S.map.times[0]) + scene.t.v * 216e5).toISOString();
   point.replaceChildren(h('div', { class: 'where' }, cap(phrase(time)), h('br', {}), `${fmt.number(lat, 1)}°B ${fmt.number(lon, 1)}°Đ`),
     row(`${C.layers[0]} ${windFrom(a, b)}`, fmt.unit(Math.hypot(a, b), 1, 'm/s')),
@@ -879,7 +918,14 @@ scene.follows = (cam) => {
       const [w, hi] = [when.wide ||= when.el.offsetWidth, 34];
       const reach = (st ? 1.15 + 1.1 * st.much : 0.8) * cam.s;
       const under = S.depth || S.pick ? when.under : (when.under = goal + reach + hi < innerHeight - clear.bottom + 8);
-      when.el.style.transform = `translate(${clamp(x - w / 2, 10, innerWidth - w - 10)}px,${clamp(under ? y + reach : y - reach - hi, clear.top - 46, innerHeight - 40)}px)`;
+      const left = clamp(x - w / 2, 10, innerWidth - w - 10);
+      let top_ = clamp(under ? y + reach : y - reach - hi, clear.top - 46, innerHeight - 40);
+      if (st && home) { // never on the house: below it, or on the other side of the storm
+        const [a, b] = scene.px(home.x, home.y, cam);
+        const half = scene.w >= 900 ? 34 : 24;
+        if (left < a + half && left + w > a - half && top_ < b + half && top_ + hi > b - half) top_ = under ? b + half : Math.min(y + reach * 0.75, innerHeight - clear.bottom - hi + 14);
+      }
+      when.el.style.transform = `translate(${left}px,${top_}px)`;
     }
   }
   if (S.point) {
@@ -965,6 +1011,7 @@ function beat(at) {
   const t = scene.t.v;
   const turned = t !== beat.t;
   const moving = anyMoving();
+  if (turned || moving) keepStorm();
   scene.draw(dt / 1000, { blowing: clock.moving, idle: !moving });
   chart.draw(dt / 1000, { t, now: S.runs ? later(new Date().toISOString()) : -1, living: clock.moving });
   if (turned || moving || beat.was) { markHours(); if (S.point && turned) { tellPoint(); scene.follows(scene.cam); } }
@@ -981,7 +1028,9 @@ setInterval(() => { if (!document.hidden && !S.pick) { data.forget(); if (scene.
 
 window.motKhung = {
   depth: () => S.depth, place: () => S.place, camera: () => scene.cam, step: () => scene.t.v, run: () => (S.run === null ? null : S.run + 1),
-  layer: () => LAYERS[S.layer], busy: () => !ready || waiting > 0 || anyMoving(), frames: () => count,
+  layer: () => LAYERS[S.layer], busy: () => !ready || waiting > 0 || anyMoving() || scene.rising, frames: () => count,
+  storm: () => { const s = scene.kind === 'wind' ? scene.storm3 : null; return { centre: s ? [latOf(s.y), s.x] : null }; },
+  cloud: (on) => { scene.sky?.bare(!on); return !!scene.sky; },
 };
 
 async function openAddress() {
@@ -1015,4 +1064,5 @@ async function openAddress() {
   if (asked) address();
   when.wide = when.el.offsetWidth;
   scene.dirty = scene.veilDirty = true;
+  requestAnimationFrame(() => setTimeout(() => scene.openSky().then(sayMap), 60)); // the words and the first painting are on the screen
 })();
