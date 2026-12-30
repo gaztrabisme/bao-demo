@@ -21,6 +21,7 @@ import { C, fill } from '../../mot-khung/js/copy.js';
 import { Globe } from './globe.js';
 import { Photo } from './photo.js';
 import { Marks } from './marks.js';
+import { scaleOf } from '../../hau-truong/js/field.js';
 import { latOf } from './bend.js';
 import { W3 } from './words-missing.js';
 
@@ -38,15 +39,17 @@ const soft = (t, a, b) => { const v = clamp((t - a) / (b - a), 0, 1); return v *
 const sheet = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('../css/deep.css', import.meta.url).href });
 const dressed = new Promise((done) => { sheet.onload = sheet.onerror = done; });
 document.head.append(sheet);
+await dressed; // nothing of this depth is on the page before its style is
 
 export function mountDeep(page) {
   const { scene, chart, reduced, wide, short } = page;
   let stop = 0; // 0: not here
   let gone = false;
   const slim = () => !wide.matches;
+  const ceiling = () => page.labelHigh() + (slim() || short.matches ? page.said().offsetHeight + 8 : 0); // under the slim line of a phone
 
   // ---------------------------------------------------------------------------------------------- the row and the side
-  const keys = STOPS.map((name, i) => h('button', { type: 'button', test: `stop-${i + 1}`, 'aria-pressed': 'false', onclick: () => page.goStop(i + 1) }, name));
+  const keys = STOPS.map((name, i) => h('button', { type: 'button', test: `stop-${i + 1}`, 'aria-pressed': 'false', onclick: () => press(i + 1) }, name));
   const row = h('div', { class: 'stops', role: 'group', 'aria-label': page.name }, keys);
   const rooms = STOPS.map((_, i) => h('div', { class: `room room-${i + 1}`, hidden: true }, h('p', { class: 'fine' }, WAIT)));
   const roll = h('div', { class: 'roll', tabindex: '-1' }, rooms);
@@ -54,7 +57,9 @@ export function mountDeep(page) {
   const layer = h('div', { class: 'u3 on-map' }); // what lies on the picture itself: names of the satellite, the cross, the letters A and B
   const line = h('div', { class: 'u3 strip', hidden: true }); // where the chart stands at the other stops
   const legend = h('div', { class: 'u3 legend', hidden: true });
+  const shade = h('div', { class: 'shade', 'aria-hidden': 'true' }, h('i', {}), h('i', {})); // under the words while the Earth moves behind them
   scene.el.append(layer);
+  scene.el.insertBefore(shade, scene.names);
   page.main.append(el, line, legend);
   page.foot.prepend(row);
   roll.addEventListener('toggle', (e) => { // one fold is open at a time
@@ -173,7 +178,7 @@ export function mountDeep(page) {
       p.notes.querySelector('h3')?.remove();
       const correct = h('div', { class: 'keeps' }, p.notes);
       put(2, h('div', { class: 'now-read' }, p.reading, p.height), h('div', { class: 'said-of' }, p.when, real(shotAt), unused()),
-        h('div', { class: 'of-channels' }, h('p', { class: 'fold-head' }, '16 cách nhìn cùng một lúc'), p.row, p.late, p.use, p.bar), p.play,
+        h('div', { class: 'of-channels' }, h('p', { class: 'fold-head' }, '12 trong 16 kênh vệ tinh, cùng một lúc'), p.row, h('p', { class: 'fine' }, '4 kênh ánh sáng nhìn thấy không được lưu ở đây.'), p.late, p.use, p.bar), p.play,
         fold('Cắt ngang qua mây', p.cutSays, p.cut), fold('Điều ảnh không nói', p.cannot), fold('Đọc cho đúng', correct, p.lens), fold(C.depth[1], p.fan, p.barSays, p.ruler.lastChild, why()));
       roll.addEventListener('toggle', () => m.redraw(), true);
       return m;
@@ -206,23 +211,27 @@ export function mountDeep(page) {
     4: async () => {
       const { mountWeathers } = await import('../../hau-truong/js/weathers.js');
       const box = loose();
+      const keyed = h('div', { class: 'small' });
       const own = h('p', { class: 'fine own-map', 'aria-live': 'polite' });
       let parts = null;
       const m = mountWeathers(box, lent({
         ready(p) {
           parts = p;
           const said = m_().parts;
-          put(4, h('div', { class: 'tray-top' }, p.told, p.picks), method(), p.pane, p.views, p.scale, own,
-            fold('Vì sao 64 lần không giống nhau', said.read, said.why, said.nets, said.figure, h('p', { class: 'fine' }, '32 số ngẫu nhiên: mỗi lần tính, mỗi bước lại rút bộ mới; cả 24 lớp cùng được chỉnh theo. 24 lớp của mạng: mỗi điểm của lưới nhìn sang các điểm khác. Khí quyển 6 giờ sau (decoder): đưa lại vào đầu, lặp 60 bước là đủ 15 ngày.')) /* the wide drawing's own labels, which the column has no room for */,
+          put(4, h('div', { class: 'tray-top' }, p.told, p.picks), method(), p.pane, h('div', { class: 'views-line' }, p.views, keyed), own,
+            fold('Vì sao 64 lượt không giống nhau', said.read, said.why, said.nets, said.figure, h('p', { class: 'fine' }, '32 số ngẫu nhiên: mỗi lượt chạy, mỗi bước lại rút bộ mới; cả 24 lớp cùng được chỉnh theo. 24 lớp của mạng: mỗi điểm của lưới nhìn sang các điểm khác. Khí quyển 6 giờ sau (decoder): đưa lại vào đầu, lặp 60 bước là đủ 15 ngày.')) /* the wide drawing's own labels, which the column has no room for */,
             fold('Độ phân tán', h('p', { class: 'fine' }, p.lead), p.agree, p.spreadSays, p.spread), fold(KIND, h('p', {}, 'Đường cong nối những chỗ áp suất bằng nhau (đường đẳng áp, isobar).'), p.whence, p.six, p.table));
           m_().turn(Math.round(scene.t.v));
-          if (stop === 4) { p.pane.hidden = false; page.setRun(p.start.k); }
+          if (stop === 4) { p.pane.hidden = false; const k = page.run() ?? p.start.k; page.setRun(k); m_().choose(k); }
+          m_().look(view);
           queueMicrotask(() => { m_().fit(); fit(); });
         },
-        chose(k) { if (stop === 4) page.setRun(k); tellMap(k); },
+        chose(k) { if (stop === 4 && parts) page.setRun(k); tellMap(k); },
+        scale: (v) => scales()[v], // the small maps wear the colours of the large one: one scale for both
+        looks(v) { if (v === view) return; view = v; tellMap(page.run() ?? parts.start.k); if (stop === 4) page.relayer(); },
       }));
       const m_ = () => m;
-      function tellMap(k) { own.replaceChildren(h('span', { class: 'key', 'data-k': 1 }, '992', h('i', {}), '1014\u00a0hPa'), ` ${fill(C.one_run_note, { N: k + 1 })} ${C.pressure_note}`); }
+      function tellMap(k) { keyed.replaceChildren(...page.keyOf(view === 'apart' ? 2 : 1), view === 'apart' ? '' : h('small', {}, 'thấp ← áp suất → cao')); own.replaceChildren(...[view === 'apart' ? [page.flat() ? '' : `${C.differ_line}. `, C.spread_note] : `${fill(C.one_run_note, { N: k + 1 })} ${C.pressure_note}`].flat()); }
       m.start = () => parts?.start.k;
       const set = m.setProvince;
       m.setProvince = (p) => { set(p); };
@@ -237,7 +246,8 @@ export function mountDeep(page) {
     5: async () => {
       const { mountRules } = await import('../../hau-truong/js/rules.js');
       const m = mountRules(loose(), lent({
-        counted(r) { rule = r; if (stop === 5) count(); if (!r) put(5, m.body); },
+        limits: () => limits,
+        counted(r, tried = {}) { rule = r; limits = tried; page.address(); if (stop === 5) count(); if (!r) put(5, m.body); },
         laid(p) {
           p.luck.firstChild.remove();
           const title = p.centre.querySelector('b').textContent;
@@ -306,32 +316,59 @@ export function mountDeep(page) {
   let flat = false;
   const BOARD = { x: 113, y: 16.2, w: 40, h: 36, s: 30 };
   function skyRoom() { // top, right, bottom, left of the window that the words take
-    if (slim()) return [page.labelHigh() + 6, 0, innerHeight - rect(el).top + (page.up() ? 0 : 4), 0];
+    if (slim()) return [ceiling() + 6, 0, innerHeight - rect(el).top + (page.up() ? 0 : 4), 0];
     const left = rect(el).right;
     return [page.labelHigh(), 0, page.foot.offsetHeight, short.matches ? left : left - 10];
   }
-  // Where the sky is drawn (scene.sky: ground, wind and cloud in one picture), the globe takes that picture along as it is
-  // at the moment of setting out. It has to be copied in the same moment: the graphics card keeps nothing.
+  // Where the sky is drawn (scene.sky: ground, wind and cloud in one picture), it goes on living while the map becomes a globe:
+  // it is painted for the part of the map that is in sight, and the globe takes it in the same picture. The graphics card keeps nothing.
   const none = Object.assign(document.createElement('canvas'), { width: 1, height: 1 });
-  let held = null;
-  function heaven() {
-    held ??= document.createElement('canvas');
-    const { canvas } = scene.sky;
-    scene.sky.snapshot();
-    if (held.width !== canvas.width || held.height !== canvas.height) Object.assign(held, { width: canvas.width, height: canvas.height });
-    held.getContext('2d', { alpha: false }).drawImage(canvas, 0, 0);
-    return held;
+  let lentSky = null;
+  let painted = false;
+  function lendSky() {
+    const { sky } = scene;
+    if (!sky || sky === lentSky) return;
+    lentSky = sky;
+    const own = Object.getPrototypeOf(sky);
+    sky.camera = (cam, ...size) => own.camera.call(sky, globe?.wants ?? cam, ...size);
+    sky.draw = (dt) => { const did = own.draw.call(sky, dt); painted ||= did; return did; };
+  }
+  function returnSky() { if (lentSky) { delete lentSky.camera; delete lentSky.draw; lentSky = null; } }
+  function heaven(force) {
+    if (force) { scene.sky.snapshot(); painted = true; }
+    const fresh = painted;
+    painted = false;
+    return { live: true, fresh, cam: scene.sky.cam, shot: scene.sky.canvas, over: scene.over, overCam: scene.cam, moving: scene.t.moving || scene.cx.moving };
   }
   function makeGlobe() {
     globe = new Globe({
-      host: scene.el, before: scene.names, calm: reduced, room: () => skyRoom(),
-      painting: () => (scene.skyOn ? { cam: scene.cam, ink: 0, get shot() { return heaven(); }, strokes: none, over: scene.over, changed: false, alive: true }
-        : { cam: scene.cam, ink: scene.strong.v, shot: scene.mix.canvas, strokes: scene.brush.canvas, over: scene.over, changed: false }),
+      host: scene.el, before: shade, calm: reduced, room: () => skyRoom(),
+      painting: (force) => (scene.skyOn && scene.sky ? heaven(force)
+        : { cam: scene.cam, ink: scene.strong.v, shot: scene.mix.canvas, strokes: scene.kind === 'wind' ? scene.brush.canvas : none, over: scene.over, changed: false }),
       board: () => { const [w, hi] = [BOARD.w * BOARD.s, BOARD.h * BOARD.s]; const cam = { x: BOARD.x, y: BOARD.y, s: BOARD.s }; return { canvas: paintBoard(scene.coast, scene.view(cam, w, hi, 1)), cam, w, h: hi }; },
       onMove: moved, onRest: rested,
     });
     globe.onLost = () => { flat = true; page.root.dataset.flat = ''; };
     return globe;
+  }
+  // everything that this stop shows when it opens: the page waits for it before it lets the reader in
+  async function ready(n) {
+    if (n !== 1) { await open(n); return; }
+    await prepare();
+    await open(1);
+  }
+  const made = (n) => Boolean(mounted[n]) && (n !== 1 || flat || Boolean(globe?.skies));
+  let pressed = 0;
+  async function press(n) { // a key of the row: the chapter comes with the movement, not after it
+    if (n === stop || !stop) return;
+    pressed = n;
+    if (!made(n)) {
+      keys.forEach((b, i) => b.setAttribute('aria-pressed', String(i + 1 === n)));
+      await Promise.race([ready(n), new Promise((r) => setTimeout(r, 2500))]);
+      if (gone || !stop || pressed !== n) return;
+    }
+    pressed = 0;
+    if (n !== stop) page.goStop(n);
   }
   let warm = null;
   const prepare = () => (warm ??= (async () => { // asked for: by pressing the key of this depth, or only by pointing at it
@@ -346,10 +383,14 @@ export function mountDeep(page) {
   function moved({ p, e, home, house }) {
     page.root.dataset.sky = p > 0 ? 'on' : '';
     if (!p) delete page.root.dataset.sky;
-    scene.veil.canvas.style.opacity = p >= 1 ? 0 : 1 - soft(e, 0.01, 0.2) || 0;
+    scene.veil.canvas.style.opacity = p >= 1 ? 0 : 1 - soft(e, 0.03, 0.2) || 0;
+    const c = page.free();
+    const air = soft(e, 0.01, 0.09);
+    shade.style.opacity = p > 0 ? air : 0;
+    if (c) { shade.style.setProperty('--side', `${c.left > 200 ? c.left + (stop ? 56 : 6) : 0}px`); shade.style.setProperty('--low', `${Math.max(c.bottom, page.foot.offsetHeight)}px`); }
     if (home && p > 0) {
       const size = scene.w >= 900 ? 58 : 40;
-      Object.assign(scene.house.style, { transform: `translate(${home[0] - size / 2}px,${home[1] - size * 0.6}px) scale(${1 - 0.62 * soft(e, 0.02, 0.5)})`, transformOrigin: '50% 60%', opacity: scene.hon.v * house });
+      Object.assign(scene.house.style, { transform: `translate(${home[0] - size / 2}px,${home[1] - size * 0.6}px) scale(${1 - 0.62 * soft(e, 0.02, 0.5)})`, transformOrigin: '50% 60%', opacity: scene.hon.v * house * (c ? 1 - air * (1 - soft(Math.min(home[1] - c.top + 40, innerHeight - c.bottom - home[1] + 30, home[0] - (c.left > 200 ? c.left - 40 : -40)), 0, 24)) : 1) }); // never over the words
     }
     if (!p) { scene.house.style.transformOrigin = ''; scene.dirty = scene.veilDirty = true; }
   }
@@ -362,10 +403,12 @@ export function mountDeep(page) {
     mounted[1]?.destroy?.();
     mounted[2]?.destroy?.();
     globe?.destroy();
+    returnSky();
     photo?.destroy();
     globe = photo = warm = null;
     for (const n of [1, 2]) { delete mounted[n]; opening[n] = null; rooms[n - 1].replaceChildren(h('p', { class: 'fine' }, WAIT)); }
     layer.replaceChildren();
+    shade.style.opacity = 0;
     scene.veil.canvas.style.opacity = '';
     delete page.root.dataset.sky;
     scene.dirty = scene.veilDirty = true;
@@ -379,11 +422,22 @@ export function mountDeep(page) {
   function isFree(x, y, dx = 0, dy = 0) {
     const c = page.free();
     for (const e of [legend, page.tools]) { const r = rect(e); if (r.width && x + dx > r.left && x - dx < r.right && y + dy > r.top && y - dy < r.bottom) return false; }
-    return c && x - dx > c.left - 6 && x + dx < innerWidth - 6 && y - dy > Math.max(c.top - 36, page.labelHigh() + 3) && y + dy < innerHeight - c.bottom + 4 && !(page.up() && slim() && y + dy > sheetTop());
+    return c && x - dx > c.left - 6 && x + dx < innerWidth - 6 && y - dy > Math.max(c.top - 36, ceiling() + 3) && y + dy < innerHeight - c.bottom + 4 && !(page.up() && slim() && y + dy > sheetTop());
   }
   function count() { page.count(rule && !rule.sameAsOurs ? rule.counted : null); marks.rule = rule?.members ? rule : null; marks.again(); }
   const sheetTop = () => innerHeight - page.foot.offsetHeight - (parseFloat(el.style.getPropertyValue('--sheet')) || 0);
   const drawPaths = () => { if (stop === 6) scene.pathsOn.set(flaw === 'cell' || flaw === 'drift' ? 0 : 1, { ms: 500 }); };
+  // the colours of the large map (khung.css, [data-k]): pressure, and how far the runs lie apart
+  const SCALES = {
+    value: [970, 1010, [[0, '#2a0b07'], [0.44, '#7d2c17'], [0.76, '#8e6530'], [0.95, '#4f6040'], [1, '#1b4d44']]], apart: [0, 10, [[0, '#0a211d'], [0.2, '#2f3a2a'], [0.4, '#5f6248'], [0.7, '#a69c73'], [1, '#e3d9b2']]],
+    flat: { value: [992, 1014, [[0, '#f0a03a'], [0.4, '#b8381a'], [0.7, '#5b1a10'], [1, '#0c2022']]], apart: [0, 6, [[0, '#2a140b'], [1, '#f1e5c8']]] },
+  };
+  let made_ = null;
+  function scales() {
+    const dull_ = page.flat();
+    if (!made_ || made_.dull_ !== dull_) { const of = dull_ ? SCALES.flat : SCALES; made_ = { dull_, value: scaleOf(...of.value), apart: scaleOf(...of.apart) }; }
+    return made_;
+  }
   function showFlaw() {
     drawPaths(); marks.flaw = flaw; marks.held = null; marks.again(); page.setOlder(flaw === 'drift' && stop === 6 && !slim()); }
   const centre = () => { if (stop) row.scrollTo({ left: keys[stop - 1].offsetLeft + keys[stop - 1].offsetWidth / 2 - row.clientWidth / 2, behavior: reduced() ? 'instant' : 'smooth' }); };
@@ -407,7 +461,7 @@ export function mountDeep(page) {
     marks.show(stop);
     if (stop === 6) showFlaw();
     line.hidden = stop !== 3 || slim() || short.matches;
-    if (stop && !reduced()) rooms[stop - 1].animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: was ? 0 : 200, fill: 'backwards' });
+    if (stop && !reduced()) rooms[stop - 1].animate([{ opacity: 0 }, { opacity: 1 }], { duration: 380, delay: was ? 0 : 120, fill: 'backwards' });
     tellLegend();
   }
   function tellLegend() {
@@ -420,6 +474,8 @@ export function mountDeep(page) {
     legend.hidden = !what.length;
     if (slim() && legend.offsetHeight !== was) queueMicrotask(() => { if (stop && !gone) page.place_(); }); // the map stands clear of it
   }
+  let view = 'value'; // chapter 4: pressure, or how far the runs lie apart
+  let limits = {}; // chapter 5: those the reader has moved
   let wait = false; // on the way to a stop, or waiting for its chapter
   function arrived(n = stop) { // the picture of this stop is there: its chapter takes the reader's hands
     if (!stop || stop !== n || gone) return;
@@ -428,13 +484,23 @@ export function mountDeep(page) {
     else { wait = false; page.root.dataset.at = String(stop); }
     const next = stop % 7 + 1;
     clearTimeout(soon);
-    soon = setTimeout(() => { if (stop && !gone && !globe?.busy() && !scene.moving) open(next); }, 1200); // the next stop is made while this one is read
+    soon = setTimeout(() => { if (stop && !gone && !globe?.busy() && !scene.moving) ahead(next, stop); }, 1200); // the other stops are made while this one is read, the next one first
   }
   let soon = 0;
+  async function ahead(n, at_) {
+    for (let k = 0; k < 6; k++, n = n % 7 + 1) {
+      while (globe?.busy() || scene.moving || pressed) { await new Promise((r) => setTimeout(r, 300)); if (stop !== at_ || gone) return; }
+      if (n !== 1) await open(n);
+      await new Promise((r) => setTimeout(r, 2500)); // one at a time, so that a key pressed meanwhile finds free hands
+      await new Promise((r) => (window.requestIdleCallback ?? setTimeout)(r));
+      if (stop !== at_ || gone) return;
+    }
+  }
   const bare = (a, b) => (a === 2 || b === 2) && Boolean(photo?.cut); // between the picture and the globe there is no painting
 
   let came = 0;
   function at(n) { // -> is this another stop? The state only; the page then lays itself out, and `travel` sets out
+    pressed = 0;
     if (n === stop) return false;
     came = stop;
     stop = n;
@@ -446,12 +512,13 @@ export function mountDeep(page) {
     fit();
     return true;
   }
+  const land = () => { if (globe.p === 1) page.settle(); }; // from the height the map can be set right at once; half way it glides there, and the globe comes down where it is
   const aloft = () => Boolean(globe && (globe.p > 0 || globe.busy()));
   async function travel() {
     const [n, from] = [stop, came];
     if (!n) { // up to the depths above
       wait = false;
-      if (aloft()) { photo?.show(false, { now: true }); page.settle(); globe.leave({ camera: scene.goal }); return; }
+      if (aloft()) { photo?.show(false, { now: true }); land(); globe.leave({ camera: scene.cam }); return; }
       photo?.show(false, { from: page.touch() });
       setTimeout(() => { if (!stop) free(); }, reduced() ? 50 : 1000);
       return;
@@ -466,9 +533,9 @@ export function mountDeep(page) {
       const known = Boolean(photo?.cut);
       if (flying) {
         photo?.show(n === 2 && known, { now: true });
-        page.settle();
+        land();
         if (n === 2 && known) { photo.draw(scene.cam); await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); if (stop !== n || gone) return; } // the large picture is drawn once under the globe before it sets out
-        globe.leave({ camera: scene.goal, bare: bare(from, n) });
+        globe.leave({ camera: scene.cam, bare: bare(from, n) });
       }
       const m = await open(n);
       if (stop !== n || gone) return;
@@ -515,7 +582,7 @@ export function mountDeep(page) {
   const hidesChart = () => stop > 0 && (!CHARTED.has(stop) || (stop === 7 && (slim() || short.matches)));
   function clear(c, now) { // the parts of the window that the words take
     const foot = page.foot.offsetHeight;
-    if (slim()) { c.top = page.labelHigh() + 12 + ((stop === 3 || stop === 7) && !legend.hidden ? legend.offsetHeight + 14 : 0); c.bottom = innerHeight - (page.up() ? (stop === 4 || stop === 6 ? sheetTop() : innerHeight - foot - lowSheet) : CHARTED.has(stop) && stop !== 7 ? rect(page.box).top : innerHeight - foot - lowSheet) + 8; if (stop === 2) c.left = c.right = 0; if (CHARTED.has(stop) && stop !== 7) scene.sheet.bottom.set(innerHeight - rect(page.box).top + 6, { now }); } else {
+    if (slim()) { c.top = ceiling() + 12 + ((stop === 3 || stop === 7) && !legend.hidden ? legend.offsetHeight + 14 : 0); c.bottom = innerHeight - (page.up() ? (stop === 4 || stop === 6 ? sheetTop() : innerHeight - foot - lowSheet) : CHARTED.has(stop) && stop !== 7 ? rect(page.box).top : innerHeight - foot - lowSheet) + 8; if (stop === 2) c.left = c.right = 0; if (CHARTED.has(stop) && stop !== 7) scene.sheet.bottom.set(innerHeight - rect(page.box).top + 6, { now }); } else {
       c.left = rect(el).right + (short.matches ? 14 : 24);
       c.right = short.matches ? 14 : 30;
       c.bottom = foot + (hidesChart() ? 12 : page.box.offsetHeight + 8);
@@ -549,8 +616,9 @@ export function mountDeep(page) {
     const hi = innerHeight;
     const foot = page.foot.offsetHeight;
     const chrome = rect(roll).top - rect(el).top;
+    page.root.style.setProperty('--line', `${ceiling() - page.labelHigh()}px`);
     if (!slim()) {
-      const from = short.matches ? page.labelHigh() + 8 : Math.round(rect(page.said()).bottom + 14);
+      const from = short.matches ? ceiling() + 8 : Math.round(rect(page.said()).bottom + 14);
       page.root.style.setProperty('--side-top', `${from}px`);
       const most = Math.max(60, hi - foot - from - 10);
       roll.style.height = `${roll.scrollHeight > most + 6 ? whole(most) : most}px`;
@@ -562,7 +630,7 @@ export function mountDeep(page) {
       page.peek(peek + chrome + 8);
       if (lowSheet !== peek + chrome + 8) { lowSheet = peek + chrome + 8; queueMicrotask(() => { if (stop && !gone) page.place_(); }); } // the map stands over the words: other words, another view
       if (page.up() !== wasUp) { wasUp = page.up(); if (stop === 4 || stop === 6) queueMicrotask(() => page.place_()); } // the map makes itself small over the open sheet, and large again
-      const h_ = page.up() ? Math.min(roll.scrollHeight, hi - page.labelHigh() - foot - chrome - Math.max(96, hi * ({ 4: 0.31, 6: 0.36 }[stop] ?? 0.2))) : peek;
+      const h_ = page.up() ? Math.min(roll.scrollHeight, hi - ceiling() - foot - chrome - Math.max(96, hi * ({ 4: 0.31, 6: 0.36 }[stop] ?? 0.2))) : peek;
       roll.style.height = `${h_}px`;
       el.style.setProperty('--sheet', page.up() ? `${h_ + chrome + 10}px` : 'var(--peek)');
     }
@@ -574,9 +642,16 @@ export function mountDeep(page) {
   let step = -1;
   return {
     el, row, roll, stop: () => stop, globe: () => globe, prepare, name: (n) => STOPS[n - 1],
-    at, travel, camera, clear, fit,
-    busy: () => wait || Boolean(globe?.busy()) || Boolean(stop === 1 && mounted[1]?.flying?.()) || Boolean(photo?.on.moving),
+    at, travel, camera, clear, fit, ready, made,
+    busy: () => wait || pressed > 0 || Boolean(globe?.busy()) || Boolean(stop === 1 && mounted[1]?.flying?.()) || Boolean(photo?.on.moving),
     hidesChart,
+    apart: () => view === 'apart',
+    chosen: () => view === 'apart' || page.run() !== mounted[4]?.start?.(), // another run than the one the chapter opens with
+    tail: () => (stop === 5 && Object.keys(limits).length ? `/${Object.entries(limits).map(([k, v]) => `${k}=${v}`).join(',')}` : stop === 4 && view === 'apart' ? '/khac' : ''),
+    asked(v) { // what the address says of a chapter
+      if (v.stop === 4) { const to = v.apart ? 'apart' : 'value'; if (mounted[4]?.look) mounted[4].look(to); if (view !== to) { view = to; page.relayer(); } }
+      if (v.stop === 5) { limits = v.limits ?? {}; mounted[5]?.limits?.(limits); }
+    },
     earth: () => (stop === 1 && globe?.p === 1 && !globe.busy() ? mounted[1]?.seen?.() ?? null : null), // for a check of the page
     run(k) { if (stop === 4 && k !== null) mounted[4]?.choose(k); marks.again(); }, // chosen on the chart
     older: () => flaw === 'drift',
@@ -590,8 +665,11 @@ export function mountDeep(page) {
       for (const m of Object.values(mounted)) m?.setProvince?.(ctx.province);
       if (stop === 6) showFlaw();
     },
-    before() {
-      if (!globe || globe.p === 0) return true;
+    before(dt) {
+      if (!globe) return true;
+      if (scene.skyOn) lendSky();
+      globe.step(dt, scene.cam);
+      if (globe.p === 0) return true;
       if (globe.p === 1 && !globe.busy()) return false;
       if (!clock.moving) scene.dirty = true; // the strokes' canvas keeps nothing: painted in the picture in which the globe takes it
       return globe.needsPainting;
@@ -599,7 +677,7 @@ export function mountDeep(page) {
     draw(dt) {
       const cam = scene.cam;
       photo?.draw(cam);
-      globe?.draw(dt);
+      globe?.draw();
       const t = scene.t.v;
       marks.draw(dt, cam, t);
       if (stop === 4 && Math.round(t) !== step) { step = Math.round(t); mounted[4]?.turn(step); }
@@ -607,6 +685,6 @@ export function mountDeep(page) {
       if (key !== camWas) { camWas = key; if (stop === 2) mounted[2]?.moved?.(); }
     },
     resize() { if (!stop) { globe?.resize(); return; } fit(); globe?.resize(); mounted[1]?.room?.(); camWas = ''; marks.again(); if (photo) photo.dirty = true; line.hidden = stop !== 3 || slim() || short.matches; mounted[4]?.fit(); },
-    destroy() { gone = true; document.fonts?.removeEventListener('loadingdone', lettered); grown.disconnect(); free(); marks.destroy(); for (const n of [el, row, layer, line, legend, sheet]) n.remove(); },
+    destroy() { gone = true; document.fonts?.removeEventListener('loadingdone', lettered); grown.disconnect(); free(); marks.destroy(); for (const n of [el, row, layer, shade, line, legend, sheet]) n.remove(); },
   };
 }

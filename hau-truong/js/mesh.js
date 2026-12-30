@@ -65,7 +65,7 @@ export function mechanism(w) {
       s('path', { class: 'line strong', d: layers.map((x) => `M${nice(x)} ${y - 60}l10 -12v132l-10 12z`).join('') }), text(mid, y + 100, '24 lớp của mạng', 'mỗi điểm của lưới nhìn sang các điểm khác'),
       put(mid, 52, s('path', { class: 'bars', d: noise(X(9)) })),
       s('path', { class: 'line faint', d: layers.map((x) => `M${nice(mid + (x - mid) * 0.5)} 92L${nice(x + 5)} ${y - 70}`).join('') }),
-      s('text', { x: mid + X(165), y: 40 }, '32 số ngẫu nhiên'), s('text', { class: 'soft', x: mid + X(165), y: 60 }, 'mỗi lần tính, mỗi bước lại rút bộ mới;'), s('text', { class: 'soft', x: mid + X(165), y: 79 }, 'cả 24 lớp cùng được chỉnh theo'),
+      s('text', { x: mid + X(165), y: 40 }, '32 số ngẫu nhiên'), s('text', { class: 'soft', x: mid + X(165), y: 60 }, 'mỗi lượt chạy, mỗi bước lại rút bộ mới;'), s('text', { class: 'soft', x: mid + X(165), y: 79 }, 'cả 24 lớp cùng được chỉnh theo'),
       arrow(`M${X(946)} ${y}H${X(1046)}`, right(X(1046), y)), text(X(996), y - 14, 'decoder'),
       put(X(1150), y, sheet(2)), text(X(1150), y + 62, 'Khí quyển 6 giờ sau'),
       s('path', { class: 'flow back', d: `M${X(1150)} ${y + 92}V${y + 172}H${X(6)}V${y - 20}H${X(14)}` }), s('path', { class: 'flow', d: right(X(20), y - 20) }), s('text', { class: 'soft', x: X(880), y: y + 162 }, 'đưa lại vào đầu, lặp 60 bước là đủ 15 ngày'));
@@ -80,7 +80,7 @@ export function mechanism(w) {
       arrow(`M${X(180)} ${y}H${X(230)}`, right(X(230), y)), text(X(204), y - 14, 'encoder'),
       put(X(328), y, ball(X(84))), text(X(328), y + X(84) + 24, 'Lưới tam giác quanh Trái Đất', 'hình này chia nhỏ 2 lần, thực tế 6 lần'),
       arrow(`M${X(422)} ${y}H${X(464)}`, right(X(464), y)),
-      text(mid, 18, '32 số ngẫu nhiên', 'mỗi lần tính, mỗi bước lại rút bộ mới'), put(mid, 82, s('path', { class: 'bars', d: noise(X(7.4)) })),
+      text(mid, 18, '32 số ngẫu nhiên', 'mỗi lượt chạy, mỗi bước lại rút bộ mới'), put(mid, 82, s('path', { class: 'bars', d: noise(X(7.4)) })),
       s('path', { class: 'line faint', d: layers.map((x) => `M${nice(mid + (x - mid) * 0.7)} 120L${nice(x + 5)} 138`).join('') }),
       s('path', { class: 'line strong', d: layers.map((x) => `M${nice(x)} 154l10 -12v124l-10 12z`).join('') }), text(mid, 300, '24 lớp của mạng', 'cùng được chỉnh theo 32 số ấy'),
       arrow(`M${nice(mid)} 332V366`, `M${nice(mid - 5)} 359l5 7l5 -7`), s('text', { x: mid + 12, y: 354 }, 'decoder'),
@@ -94,7 +94,7 @@ export function mechanism(w) {
     put(c - 84, 42, sheet(0)), put(c + 84, 42, sheet(1)), text(c, 108, 'Hai trạng thái mới nhất', '6 giờ trước và lúc này'),
     arrow(`M${c} 140V176`, `M${c - 5} 169l5 7l5 -7`), s('text', { x: c + 12, y: 163 }, 'encoder'),
     put(c, 276, ball(88)), text(c, 388, 'Lưới tam giác quanh Trái Đất', 'hình này chia nhỏ 2 lần, thực tế 6 lần'),
-    text(c, 442, '32 số ngẫu nhiên', 'mỗi lần tính, mỗi bước lại rút bộ mới'), put(c, 500, s('path', { class: 'bars', d: noise(6) })),
+    text(c, 442, '32 số ngẫu nhiên', 'mỗi lượt chạy, mỗi bước lại rút bộ mới'), put(c, 500, s('path', { class: 'bars', d: noise(6) })),
     s('path', { class: 'line faint', d: layers.map((x) => `M${nice(c + (x - c) * 0.7)} 536L${x + 5} 556`).join('') }),
     s('path', { class: 'line strong', d: layers.map((x) => `M${x} 568l8 -10v64l-8 10z`).join('') }), text(c, 658, '24 lớp của mạng', 'cùng được chỉnh theo 32 số ấy'),
     put(c, 726, sheet(2)), text(c, 782, 'Khí quyển 6 giờ sau, rồi lặp tiếp'));

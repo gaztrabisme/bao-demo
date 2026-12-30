@@ -37,7 +37,7 @@ export function windChart(m, { step, member, move, name }) {
       hover: s('path', { class: 'hover' }), line: s('path', { class: 'chosen' }), dots: s('g', { class: 'chosen-dots' }),
       cursor: s('path', { class: 'cursor' }), now: s('circle', { class: 'now', r: 6 }), said: s('text', { class: 'when' }),
     };
-    const svg = s('svg', { width: w, height: high, viewBox: `0 0 ${w} ${high}`, role: 'img', 'aria-label': `Gió ở ${name} trong ${m.members} lần tính, ${m.times.length} mốc giờ, mỗi lần một đường. Bảng số ở dưới.` },
+    const svg = s('svg', { width: w, height: high, viewBox: `0 0 ${w} ${high}`, role: 'img', 'aria-label': `Gió ở ${name} trong ${m.members} lượt chạy, ${m.times.length} mốc giờ, mỗi lượt một đường. Bảng số ở dưới.` },
       marks, days(w, X, y0, y0 - roof),
       s('path', { class: 'band', d: `${at(p90, X, Y)}L${p10.map((v, k) => `${X(k).toFixed(1)} ${Y(v).toFixed(1)}`).reverse().join('L')}Z` }),
       s('path', { class: 'many', d: m.wind.map((row) => at(row, X, Y)).join('') }), s('path', { class: 'median', d: at(p50, X, Y) }),
@@ -57,7 +57,7 @@ export function windChart(m, { step, member, move, name }) {
     const Y = (v) => y0 - (v / most) * 44;
     const { sd } = m.stats;
     small = { X, Y, dot: s('circle', { class: 'now', r: 5 }), said: s('text', { class: 'when' }), under: s('rect', { class: 'under-said' }) };
-    const svg = s('svg', { width: w, height: 88, viewBox: `0 0 ${w} 88`, role: 'img', 'aria-label': `Độ phân tán giữa ${m.members} lần tính: ${fmt.number(sd[0], 1)} m/s lúc đầu, ${fmt.number(sd[last], 1)} m/s ở mốc cuối.` },
+    const svg = s('svg', { width: w, height: 88, viewBox: `0 0 ${w} 88`, role: 'img', 'aria-label': `Độ phân tán giữa ${m.members} lượt chạy: ${fmt.number(sd[0], 1)} m/s lúc đầu, ${fmt.number(sd[last], 1)} m/s ở mốc cuối.` },
       s('path', { class: 'spread-area', d: `${at(sd, X, Y)}L${X(last)} ${y0}L${X(0)} ${y0}Z` }), s('path', { class: 'spread-line', d: at(sd, X, Y) }),
       days(w, X, y0, 50), s('path', { class: 'grid', d: `M${L} ${y0}H${w}` }), small.dot, small.under, small.said);
     turn(step());

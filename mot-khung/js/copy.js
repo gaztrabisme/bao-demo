@@ -57,6 +57,11 @@ export const C = {
   "stale_place": "Thông tin tại {P} đã cũ",
   "differ_line": "Trong viền vàng, các lượt chạy lệch nhau hơn 2 hPa",
   "mean_wind_only": "Các đường gió vẫn hiện trung bình của cả 64 lượt chạy.",
-  "cloud_drawn": "Đám mây là hình vẽ, vị trí và sức mạnh đều theo dự báo."
+  "cloud_drawn": "Đám mây là hình vẽ, vị trí và sức mạnh đều theo dự báo.",
+  "level_raised": "Chỉ {n8} trong 64 lượt chạy đạt cấp 8, nhưng mô hình hay tính vùng gần tâm bão yếu hơn thực tế nên trang này ghi mức cao hơn.",
+  "level_raised_none": "Cả 64 lượt chạy đều chưa đạt cấp 8, nhưng mô hình hay tính vùng gần tâm bão yếu hơn thực tế nên trang này ghi mức cao hơn.",
+  "storm_label": "Vị trí bão {when}",
+  "paths_note": "Mỗi nét là đường đi tâm bão của một lượt chạy. Chùm nét tỏa rộng là các lượt chạy khác nhau.",
+  "no_data_place": "Lúc này chưa lấy được dự báo cho {place}, nên chưa thể nói gì về bão ở đó."
 };
-export const fill = (s, v) => s.replace(/\{(\w)\}/g, (_, k) => v[k]);
+export const fill = (s, v) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]);

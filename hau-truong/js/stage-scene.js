@@ -556,7 +556,7 @@ export class Skies {
     return true;
   }
 
-  draw() {
+  lay() { // the camera alone, as `now` has it: from here on spot() answers for it
     const s = (this.now ??= this.#stand(this.view));
     const c = this.camera;
     c.position.set(...s.eye);
@@ -570,6 +570,11 @@ export class Skies {
     c.near = clamp(toSat * s.hold * 0.05, 0.002, 1);
     c.updateProjectionMatrix();
     c.updateMatrixWorld();
+    return s;
+  }
+  draw() {
+    const s = this.lay();
+    const c = this.camera;
     this.shared.uEye.value.set(...s.eye);
     if (this.coast) this.coast.material.uniforms.uWide.value = 0.9 * clamp((this.ball()?.r ?? 200) / 200, 0.55, 1); // a small Earth is not drowned in its coasts
     this.shared.uRound.value = s.round;

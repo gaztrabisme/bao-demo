@@ -76,11 +76,11 @@ const link = (href, words) => h('a', { href, rel: 'noreferrer' }, words);
 const SEVERE = 'https://arxiv.org/pdf/2610.22077';
 const flaws = () => [
   { big: '0', of: 'trên 26 cơn bão', title: 'Bão rất mạnh thì mô hình tính quá yếu',
-    says: ['Người ta đã thử mô hình lõi của WeatherNext 2 trên 26 cơn bão năm 2025 có gió từ 33 m/s trở lên theo bản phân tích. Không lần tính nào chạm tới mức gió lúc bão mạnh nhất. Với bộ dự báo nhiều lần tính của ECMWF thì 36% số lần chạm tới.', 'Vì vậy trang chính chỉ nói tới “cấp 6–7” hoặc “cấp 8 trở lên”, và gió thật có thể mạnh hơn. Bão mạnh đến đâu thì phải xem bản tin chính thức.'],
-    from: [link(SEVERE, 'arXiv 2610.22077')], draw: bars([['WeatherNext 2 (FGN)', 0, true], ['ECMWF, nhiều lần tính', 36]], 100, '%') },
+    says: ['Người ta đã thử mô hình lõi của WeatherNext 2 trên 26 cơn bão năm 2025 có gió từ 33 m/s trở lên theo bản phân tích. Không lượt chạy nào chạm tới mức gió lúc bão mạnh nhất. Với bộ dự báo nhiều lượt chạy của ECMWF thì 36% số lượt chạm tới.', 'Vì vậy trang chính chỉ nói tới “cấp 6–7” hoặc “cấp 8 trở lên”, và gió thật có thể mạnh hơn. Bão mạnh đến đâu thì phải xem bản tin chính thức.'],
+    from: [link(SEVERE, 'arXiv 2610.22077')], draw: bars([['WeatherNext 2 (FGN)', 0, true], ['ECMWF, nhiều lượt chạy', 36]], 100, '%') },
   { big: '74%', of: 'mức tăng gió cần có', title: 'Áp suất tụt sâu mà gió tăng không kịp',
     says: ['Áp suất ở tâm bão tụt càng sâu thì gió quanh tâm phải càng mạnh. Xét 49 cơn bão năm 2025, với cùng một mức tụt áp, mức tăng gió của mô hình chỉ bằng 74% so với bản phân tích của ECMWF. Khi hiệu chỉnh tốc độ gió bằng thống kê thì đạt 93%. Trang này không hiệu chỉnh gì.'],
-    from: [link(SEVERE, 'arXiv 2610.22077')], draw: bars([['Bản phân tích', 100], ['ECMWF, nhiều lần tính', 96], ['WeatherNext 2 (FGN)', 74, true]], 100, '%') },
+    from: [link(SEVERE, 'arXiv 2610.22077')], draw: bars([['Bản phân tích', 100], ['ECMWF, nhiều lượt chạy', 96], ['WeatherNext 2 (FGN)', 74, true]], 100, '%') },
   { big: '28 km', of: 'một ô lưới', title: 'Lõi bão chỉ to cỡ một ô lưới',
     says: ['Bão Lane năm 2018 có gió mạnh nhất chỉ cách tâm 15 km. Trên lưới 28 km, cả vòng gió ấy chỉ rộng khoảng một ô, nên bị làm nhòe và yếu hơn thực tế.', 'ERA5, bộ số liệu mô hình dùng để học, cũng có lưới cỡ này. Với 16 cơn bão từng ảnh hưởng Thượng Hải, gió mạnh nhất trong ERA5 hụt khoảng 4 m/s với bão yếu và hơn 20 m/s với bão rất mạnh.'],
     from: [link('https://par.nsf.gov/servlets/purl/10521565', 'Avenas và cộng sự, 2023'), link('https://journal.hep.com.cn/fesci/EN/10.1007/s11707-022-0972-7', 'Front. Earth Sci., phần tóm tắt')], draw: cell },
@@ -89,7 +89,7 @@ const flaws = () => [
     from: [link('https://www.jma.go.jp/jma/jma-eng/jma-center/rsmc-hp-pub-eg/AnnualReport/2025/Text/Text2025.pdf', 'Báo cáo năm 2025 của JMA')], draw: bars([['sau 1 ngày', 66], ['2 ngày', 104], ['3 ngày', 180], ['4 ngày', 304], ['5 ngày', 512, true]], 512, ' km') },
 ];
 const others = () => [
-  ['64 lần tính giống nhau quá mức.', 'Khi gặp bão, các lần tính của dự báo AI thường phân tán quá ít. Khi 63 trên 64 lần nói giống nhau, thực tế vẫn có thể nằm ngoài cả 64.', link(SEVERE, 'arXiv 2610.22077')],
+  ['64 lượt chạy giống nhau quá mức.', 'Khi gặp bão, các lượt chạy của dự báo AI thường phân tán quá ít. Khi 63 trên 64 lượt nói giống nhau, thực tế vẫn có thể nằm ngoài cả 64.', link(SEVERE, 'arXiv 2610.22077')],
   ['Nguồn đầu vào đã đổi từ tháng 5/2026.', 'Ngày 12/5/2026, ECMWF thay hệ thống tạo bản phân tích. Google báo rằng từ đó WeatherNext 2 có thể kém chính xác hơn và khuyên dùng WeatherNext 3, ra mắt ngày 3/9/2026.' + (window.still ? '' : ' Trang này còn dùng bản 2.'), link('https://developers.google.com/weathernext/guides/deprecation', 'thông báo của Google')],
   ['Số liệu gió ở đây không phải gió giật.', 'Đó là gió đúng vào mốc giờ. Gió giật chỉ kéo dài khoảng 2 giây và mạnh hơn. Bản tin chính thức ghi gió giật riêng.', null],
   ['Trang chỉ đếm gió.', 'Mưa lớn, ngập lụt, nước biển dâng và sạt lở không nằm trong số đếm nào ở đây. “Chưa thấy bão” không có nghĩa là không có mưa lớn. Những thứ đó, hãy xem bản tin chính thức.', null],
@@ -133,7 +133,7 @@ export function mountDoubts(el, ctx) {
     box.replaceChildren(h('div', { class: 'drift-head' }, head,
       h('p', { class: 'read' }, `Cứ 12 giờ trang này lấy một lượt tính mới, và dự báo được phép đổi ý. Ở cùng một mốc giờ, mức giữa của lượt sau thường lệch lượt trước ${fmt.unit(t.usual, 1, 'm/s')}. Lần đổi nhiều nhất: gió lúc ${fmt.moment(t.t)}, từ ${fmt.number(t.from.p50[t.from.times.indexOf(t.t)], 1)} ${t.d > 0 ? 'lên' : 'xuống'} ${fmt.unit(t.to.p50[t.to.times.indexOf(t.t)], 1, 'm/s')}.`)),
       h('figure', {}, chart, h('figcaption', { class: 'small' }, h('p', { class: 'run-names' }, h('span', {}, 'Gió lúc 13:00 mỗi ngày. Trong mỗi nhóm, từ trái sang: lượt '), runs.map((r, i) => [i ? ', ' : '', h('span', { class: 'run-name' }, h('i', { style: `--age:${(0.3 + (0.7 * i) / (runs.length - 1)).toFixed(2)}` }), named(r))]), '.'),
-        h('p', {}, kind('model'), ctx.example ? ' Các lượt chạy thật gần đây, không phải ví dụ. ' : ' ', `Cột là khoảng chứa 80% số lần, vạch ngang là mức giữa. ${NOTE}`))));
+        h('p', {}, kind('model'), ctx.example ? ' Các lượt chạy thật gần đây, không phải ví dụ. ' : ' ', `Cột là khoảng chứa 80% số lượt, vạch ngang là mức giữa. ${NOTE}`))));
   }
   load();
   return { setProvince() { load(); } };

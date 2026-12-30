@@ -51,7 +51,7 @@ export class Bend {
 // ---- the ground: the real picture, and the painting lying on it until it is sanded away
 const COAT = `
 varying vec2 vOff; // map degrees from the anchor
-uniform vec2 uAnchor, uHome; uniform sampler2D uShot, uStrokes, uOver, uBoard; uniform vec4 uShotAt, uBoardAt, uBox; uniform float uInk, uFront, uLoose, uFeather;
+uniform vec2 uAnchor, uHome; uniform sampler2D uShot, uStrokes, uOver, uBoard; uniform vec4 uShotAt, uOverAt, uBoardAt, uBox; uniform float uInk, uFront, uLoose, uFeather, uLive;
 float h1(vec2 p){ p = fract(p * vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float vn(vec2 p){ vec2 i = floor(p), f = p - i; f *= f * (3. - 2. * f);
   return mix(mix(h1(i), h1(i + vec2(1., 0.)), f.x), mix(h1(i + vec2(0., 1.)), h1(i + vec2(1.)), f.x), f.y); }
@@ -63,11 +63,16 @@ vec3 coat(vec3 real){
   float d = max(distance(m, uHome) - uFront, max(far.x, far.y) - uLoose) + (g - .5) * 6.; // what is outside is sanded free
   float soft = .10 + px, there = 1. - smoothstep(-soft, soft, d);
   if (there < .002 && d > 1.6) return real;
-  vec2 q = vOff * uBoardAt.zw + uBoardAt.xy; vec3 col = texture2D(uBoard, clamp(q, .001, .999)).rgb;
+  vec2 q; vec3 col;
+  if (uLive > .5) { // painted anew in each picture for just what is in sight
+    col = texture2D(uShot, clamp(vOff * uShotAt.zw + uShotAt.xy, 0., 1.)).rgb;
+    q = vOff * uOverAt.zw + uOverAt.xy; vec4 o = texture2D(uOver, clamp(q, 0., 1.)); vec2 n = min(q, 1. - q); col = mix(col, col * (1. - o.a) + o.rgb, step(0., min(n.x, n.y)));
+  } else {
+  q = vOff * uBoardAt.zw + uBoardAt.xy; col = texture2D(uBoard, clamp(q, .001, .999)).rgb;
   q = vOff * uShotAt.zw + uShotAt.xy; vec2 e = min(q, 1. - q); float in_ = min(e.x, e.y), whole = uFeather > 0. ? smoothstep(0., uFeather, in_) : 1.;
   if (in_ > -.02) { q = clamp(q, 0., 1.);
     vec3 shot = texture2D(uShot, q).rgb; vec4 s = texture2D(uStrokes, q) * uInk, o = texture2D(uOver, q);
-    shot = shot * (1. - s.a) + s.rgb; shot = shot * (1. - o.a) + o.rgb; col = mix(col, shot, whole); }
+    shot = shot * (1. - s.a) + s.rgb; shot = shot * (1. - o.a) + o.rgb; col = mix(col, shot, whole); } }
   // the older coats at the sanded edge: gold leaf, then cinnabar, then the ground
   float rim = smoothstep(1.5, .1, d) * step(0., d), leaf = smoothstep(.20, .05, abs(d + .10)) * smoothstep(.42, .72, vn(m / 3.1 + 3.));
   vec3 under = mix(vec3(.30, .055, .028), vec3(.075, .030, .018), smoothstep(.1, 1.1, d));
@@ -100,7 +105,7 @@ export function capMesh(shared, bend, coat) {
   return Object.assign(new Mesh(g, ink), { frustumCulled: false, renderOrder: -1 });
 }
 export const coatUniforms = (textures) => ({
-  ...Object.fromEntries(Object.entries(textures).map(([k, t]) => [k, { value: t }])), uHome: { value: new Vector2() }, uShotAt: { value: new Vector4() }, uBoardAt: { value: new Vector4() },
+  ...Object.fromEntries(Object.entries(textures).map(([k, t]) => [k, { value: t }])), uHome: { value: new Vector2() }, uShotAt: { value: new Vector4() }, uOverAt: { value: new Vector4() }, uLive: { value: 0 }, uBoardAt: { value: new Vector4() },
   uBox: { value: new Vector4() }, uInk: { value: 1 }, uFront: { value: 999 }, uLoose: { value: 999 }, uFeather: { value: 0 },
 });
 

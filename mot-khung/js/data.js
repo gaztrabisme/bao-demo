@@ -1,6 +1,9 @@
 // What the server knows, asked for once and kept while it is good.
-const asked = new URLSearchParams(location.search).get('vidu');
-export const scenario = asked && /^[a-z-]{1,20}$/.test(asked) ? `vi-du-${asked}` : 'live';
+const named = (word) => (word && /^[a-z-]{1,20}$/.test(word) ? `vi-du-${word}` : 'live');
+export let scenario = named(new URLSearchParams(location.search).get('vidu'));
+export function turn(word) { scenario = named(word); kept.clear(); } // another example, on the same page
+// the address with the example that is shown now: the steps back in the history may still name the one before
+export const search = () => { const u = new URLSearchParams(location.search); if (scenario !== 'live') u.set('vidu', scenario.slice(6)); return u.size ? `?${u}` : ''; };
 const KEEP = 10 * 60e3;
 
 const kept = new Map();
@@ -18,22 +21,22 @@ async function ask(url) {
   return r;
 }
 const json = async (url) => (await ask(url)).json();
-const q = `scenario=${scenario}`;
+const q = () => `scenario=${scenario}`;
 
-export const country = () => get('country', () => json(`/api/country?${q}`));
-export const seaMap = () => get('map', () => json(`/api/map?${q}`));
+export const country = () => get('country', () => json(`/api/country?${q()}`));
+export const seaMap = () => get('map', () => json(`/api/map?${q()}`));
 export const answer = (id) => get(`a-${id}`, async () => {
-  const a = await json(`/api/answer?province=${encodeURIComponent(id)}&${q}`);
+  const a = await json(`/api/answer?province=${encodeURIComponent(id)}&${q()}`);
   if (!a?.state || !a.front?.big) throw new Error('shape');
   return a;
 });
-export const runs = (id) => get(`m-${id}`, () => json(`/api/hau-truong/thanh-vien?province=${encodeURIComponent(id)}&${q}`));
-export const rules = (id) => get(`l-${id}`, () => json(`/api/hau-truong/luat?province=${encodeURIComponent(id)}&${q}`));
+export const runs = (id) => get(`m-${id}`, () => json(`/api/hau-truong/thanh-vien?province=${encodeURIComponent(id)}&${q()}`));
+export const rules = (id) => get(`l-${id}`, () => json(`/api/hau-truong/luat?province=${encodeURIComponent(id)}&${q()}`));
 export const older = (id) => get(`o-${id}`, () => json(`/api/hau-truong/cac-lan?province=${encodeURIComponent(id)}`));
 export const forget = () => kept.clear();
 // 64 pressure maps, boiled down here to their mean and how far they lie apart
 export const pressure = () => get('p', async () => {
-  const r = await ask(`/api/hau-truong/ap-suat?${q}`);
+  const r = await ask(`/api/hau-truong/ap-suat?${q()}`);
   const [nm, nt, ny, nx] = JSON.parse(`[${(r.headers.get('X-Shape') ?? '').replace(/[^\d,]/g, '')}]`);
   const v = new Uint16Array(await r.arrayBuffer());
   const n = nt * ny * nx;
@@ -80,5 +83,7 @@ export function counted(a, m, law) {
   // runs that have strong storm wind or a near centre only after the days that are counted
   const late = new Set(m.wind.flatMap((w, k) => (w.some((v, i) => lead[i] > 72 && ((v >= SIX && m.stormKm?.[k]?.[i] !== null && m.stormKm?.[k]?.[i] <= STORM) || (m.stormKm?.[k]?.[i] ?? 999) <= NEAR)) ? [k] : [])));
   const until = early ? null : (now + 72 * 36e5 - Date.parse(m.times[0])) / 216e5; // where the counting ends, in steps
-  return { until, late, runs, N: runs.size, W: early ? wind : a.state === 'windy' ? law.nWindy : law.n6, C: early ? near.size : law.nc, near: new Map([...near].filter(([k]) => runs.has(k)).map(([k, v]) => [k, v.t])), passes: near.size };
+  // the level was raised because a deep centre passes: the runs that reach it are too few for it by themselves
+  const raised = a.level === '8+' && law.n8 < Math.ceil(m.wind.length / 10);
+  return { until, late, raised, n8: law.n8, runs, N: runs.size, W: early ? wind : a.state === 'windy' ? law.nWindy : law.n6, C: early ? near.size : law.nc, near: new Map([...near].filter(([k]) => runs.has(k)).map(([k, v]) => [k, v.t])), passes: near.size };
 }

@@ -85,7 +85,7 @@ export async function mountImage(el, ctx) {
   const row = h('div', { class: 'channels', role: 'group', 'aria-label': 'Chọn kênh, theo bước sóng tính bằng µm' }, buttons);
   const $late = h('p', { class: 'channel-late', role: 'status', hidden: true });
   const ruler = h('div', { class: 'ruler' },
-    h('h3', {}, '16 cách nhìn cùng một lúc'), row, $late, fan, $use, $bar,
+    h('h3', {}, '12 trong 16 kênh vệ tinh, cùng một lúc'), h('p', { class: 'small' }, '4 kênh ánh sáng nhìn thấy không được lưu ở đây.'), row, $late, fan, $use, $bar,
     h('p', { class: 'small' }, `Số dưới tên kênh là bước sóng, tính bằng µm (phần nghìn milimét).${missing.length ? ` Vệ tinh chụp 16 kênh; trang này chưa tải ${missing.length} kênh ${missing.join(', ')}.` : ''}`));
 
   const notes = h('div', { class: 'image-notes' });

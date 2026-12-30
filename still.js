@@ -18,17 +18,19 @@
   // no situation asked, or one we do not have: the first one, written into the address
   const url = new URL(location.href);
   const asked = url.searchParams.get('vidu');
-  const situation = NAMES.includes(asked) ? asked : NAMES[0];
+  const opened = NAMES.includes(asked) ? asked : NAMES[0];
+  let situation = opened; // the strip's menu changes it
   if (asked !== situation) {
     url.searchParams.set('vidu', situation);
     history.replaceState(history.state, '', url.href);
   }
 
   // a first home for who has chosen none; the strong wind without a storm blows in one place only
+  const own = (name) => (name === 'gio-mua' ? WINDY_HOME : HOME);
   const stored = Storage.prototype.getItem;
   Storage.prototype.getItem = function getItem(key) {
     if (key !== 'noi') return stored.call(this, key);
-    return situation === 'gio-mua' ? WINDY_HOME : stored.call(this, key) ?? HOME;
+    return situation === 'gio-mua' ? WINDY_HOME : stored.call(this, key) ?? own(situation);
   };
 
   // the strip's menu
@@ -36,10 +38,22 @@
     const strip = document.querySelector('.example[data-calm]');
     if (!strip) return;
     const menu = strip.querySelector('select');
-    if (strip.dataset.calmFor.split(' ').includes(situation)) strip.querySelector('p').textContent = strip.dataset.calm;
-    menu.value = situation;
-    addEventListener('pageshow', () => { menu.value = situation; });
-    menu.addEventListener('change', () => { location.href = `${location.pathname}?vidu=${menu.value}`; });
+    const line = strip.querySelector('p');
+    const stormy = line.textContent;
+    const say = () => { line.textContent = strip.dataset.calmFor.split(' ').includes(situation) ? strip.dataset.calm : stormy; menu.value = situation; };
+    say();
+    addEventListener('pageshow', say);
+    // The page goes over to the other situation by itself (its event is taken), else it is opened anew.
+    menu.addEventListener('change', () => {
+      const before = situation;
+      situation = menu.value;
+      let chosen = null;
+      try { chosen = stored.call(localStorage, 'noi'); } catch { /* private window */ }
+      const place = window.motKhung?.place();
+      const home = chosen === null && place === own(before) ? own(situation) : null;
+      say();
+      if (dispatchEvent(new CustomEvent('situation', { cancelable: true, detail: { situation, home } }))) location.href = `${location.pathname}?vidu=${situation}`;
+    });
   });
 
   const real = window.fetch.bind(window);
@@ -58,7 +72,9 @@
     const no = (detail, status = 404) => reply(JSON.stringify({ detail }), status);
     const last = (name) => query.getAll(name).at(-1);
     const scene = last('scenario');
-    const folder = `vi-du-${NAMES.find((n) => `vi-du-${n}` === scene) ?? situation}`;
+    // parts of the page that were loaded before the menu was used go on asking for the situation of then
+    const wanted = NAMES.find((n) => `vi-du-${n}` === scene) ?? situation;
+    const folder = `vi-du-${wanted === opened ? situation : wanted}`;
     const id = last('province') ?? '';
     const known = common.provinces.includes(id);
     if (what === 'country' || what === 'map') return file(`${folder}/${what}.json`, signal);

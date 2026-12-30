@@ -21,6 +21,18 @@ const APART = ['#c4dccb', '#7f9f8d', '#3d5346', '#191512', '#5c3526', '#a8623f',
 const tables = { value: ramp(DEPTH), apart: ramp(APART) };
 export const css = (kind) => (kind === 'value' ? DEPTH : APART).join(',');
 
+// Colours by number, for a map that shares the scale of another picture: [[share, colour], ...] between `from` and `to`, hPa.
+export function scaleOf(from, to, stops) {
+  const even = Array.from({ length: 51 }, (_, i) => { // the stops need not stand at even steps
+    const x = i / 50;
+    const j = Math.max(0, Math.min(stops.length - 2, stops.findIndex((s, k) => k === stops.length - 2 || stops[k + 1][0] >= x)));
+    const [[a, p], [b, q]] = [stops[j], stops[j + 1]];
+    const f = clamp((x - a) / (b - a || 1), 0, 1);
+    return `#${hex(p).map((v, c) => Math.round(v + (hex(q)[c] - v) * f).toString(16).padStart(2, '0')).join('')}`;
+  });
+  return { from, to, table: ramp(even) };
+}
+
 export class Pressure {
   constructor({ data, shape }, grid) {
     [this.n, this.steps, this.ny, this.nx] = shape;
@@ -62,12 +74,13 @@ export class Pressure {
     return most / 10;
   }
   // A map as colours, `per` pixels to a degree, north at the top. kind: 'value' or 'apart' (from the mean).
-  paint(member, t, kind, per, image) {
+  // With a scale of another picture (`scaleOf`), 'apart' is how far from the mean, up or down.
+  paint(member, t, kind, per, image, scale = null) {
     const { nx, ny, data } = this;
     const o = this.start(member, t);
     const mean = kind === 'apart' ? this.mean(t) : null;
-    const table = tables[kind];
-    const v = (i) => (mean ? (mean[i] - data[o + i] / 10) / this.reach / 2 + 0.5 : (this.top - data[o + i] / 10) / (this.top - this.bottom));
+    const table = scale?.table ?? tables[kind];
+    const v = scale ? (i) => ((mean ? Math.abs(data[o + i] / 10 - mean[i]) : data[o + i] / 10) - scale.from) / (scale.to - scale.from) : (i) => (mean ? (mean[i] - data[o + i] / 10) / this.reach / 2 + 0.5 : (this.top - data[o + i] / 10) / (this.top - this.bottom));
     const w = (nx - 1) * per + 1;
     const h = (ny - 1) * per + 1;
     const out = new Uint32Array(image.data.buffer);

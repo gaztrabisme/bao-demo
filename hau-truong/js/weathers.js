@@ -30,15 +30,15 @@ export function mountWeathers(el, ctx) {
   const how = h('div', { class: 'mechanism' });
   const body = h('div', { class: 'members', test: 'members' }, h('p', { class: 'waiting' }, 'Đang lấy 64 bản đồ…'));
   const read = h('div', { class: 'read' },
-    h('p', {}, 'Không ai biết chắc trời sẽ ra sao, nên máy không tính một lần mà tính 64 lần, mỗi lần ra một kịch bản.',
+    h('p', {}, 'Không ai biết chắc thời tiết sẽ ra sao nên máy tính không tính một lần mà đến 64 lần, mỗi lượt chạy cho một kịch bản.',
       window.still && ' Trong thực tế, một mạng nơ ron đã học từ hàng chục năm dữ liệu thời tiết sẽ tính toán.',
     ),
     ctx.example && h('p', {}, 'Trong ví dụ này, 64 kịch bản là số dựng sẵn, theo khuôn của WeatherNext 2.'));
-  const why = h('p', {}, `${ctx.example ? 'Ở lượt tính thật, cả' : 'Cả'} 64 lần đều xuất phát từ cùng một bản phân tích. Chúng khác nhau vì ở mỗi bước 6 giờ, mỗi lần tính rút 32 con số ngẫu nhiên. Các số ấy không rắc lên bản đồ. Chúng chỉnh nhẹ cả mạng cùng lúc, nên gió ở Đà Nẵng và áp suất ngoài Biển Đông thay đổi ăn khớp với nhau.`);
-  const nets = h('p', { class: 'small read aside' }, `${ctx.example ? 'Ở lượt tính thật,' : 'Thật ra'} có bốn mạng như thế, huấn luyện riêng, mỗi mạng khoảng 180 triệu tham số. Chia đều thì mỗi mạng tính 16 lần (suy ra: 64 chia 4).`);
-  const figure = h('figure', { class: 'figure' }, how, h('figcaption', { class: 'small' }, kind('drawing'), ' Một bước của một lần tính, vẽ theo bài báo năm 2025 về mô hình này.'));
+  const why = h('p', {}, `${ctx.example ? 'Ở lượt tính thật, cả' : 'Cả'} 64 lượt đều xuất phát từ cùng một bản phân tích. Chúng khác nhau vì ở mỗi bước 6 giờ, mỗi lượt chạy rút 32 con số ngẫu nhiên. Các số ấy không rắc lên bản đồ. Chúng chỉnh nhẹ cả mạng cùng lúc, nên gió ở Đà Nẵng và áp suất ngoài Biển Đông thay đổi ăn khớp với nhau.`);
+  const nets = h('p', { class: 'small read aside' }, `${ctx.example ? 'Ở lượt tính thật,' : 'Thật ra'} có bốn mạng như thế, huấn luyện riêng, mỗi mạng khoảng 180 triệu tham số. Chia đều thì mỗi mạng tính 16 lượt (suy ra: 64 chia 4).`);
+  const figure = h('figure', { class: 'figure' }, how, h('figcaption', { class: 'small' }, kind('drawing'), ' Một bước của một lượt chạy, vẽ theo bài báo năm 2025 về mô hình này.'));
   const top = h('div', { class: 'split wide-left' }, read);
-  const later = h('div', { class: 'read later' }, h('h3', {}, 'Vì sao 64 lần không giống nhau'));
+  const later = h('div', { class: 'read later' }, h('h3', {}, 'Vì sao 64 lượt không giống nhau'));
   if (!lend) el.append(body);
   // On a narrow screen the maps come first and how they are made after them. The maps themselves are never moved.
   function arrange() {
@@ -72,7 +72,7 @@ export function mountWeathers(el, ctx) {
   const state = () => live?.state() ?? where;
   return {
     parts: { read, why, nets, figure, how, later, body },
-    turn(t) { live?.turn(t); }, choose(k) { live?.choose(k); }, fit() { live?.fit(); },
+    turn(t) { live?.turn(t); }, choose(k) { live?.choose(k); }, look(v) { live?.look(v); }, repaint() { live?.repaint(); }, fit() { live?.fit(); },
     setProvince() { if (ticket) { where = state(); load(); } },
     state, // what the reader chose: { k: member from 0, time: ISO, view }, only those that were chosen; or null
     restore(s) { where = s; if (live) load(); },
@@ -94,7 +94,7 @@ function tray(body, ctx, place, m, P, land, before) {
   const most = Math.max(...m.stats.p90);
   const lively = m.tracks.length || most >= m.levels.six || ctx.overview?.answer?.state === 'windy';
   const chosen = { ...before }; // only what the reader chose goes along to another place
-  const state = { t: lively ? m.stats.p90.indexOf(most) : now, k: strongest, view: m.tracks.length ? 'value' : 'apart' };
+  const state = { t: lively ? m.stats.p90.indexOf(most) : now, k: strongest, view: m.tracks.length || lend ? 'value' : 'apart' };
   if (before) { // the same moment, though the list may start later by now
     const t = m.times.findIndex((x) => Date.parse(x) >= Date.parse(before.time));
     if (t >= 0) state.t = t;
@@ -111,17 +111,18 @@ function tray(body, ctx, place, m, P, land, before) {
   const range = h('input', { type: 'range', min: 0, max: m.times.length - 1, step: 1, value: state.t, id: 'gio-xem', 'aria-label': 'Giờ của các bản đồ', oninput: () => turn(Number(range.value)) });
   const clock = h('output', { class: 'hour-now', for: 'gio-xem' });
   const lead = h('span', { class: 'small lead-time' });
-  const canvas = h('canvas', { role: 'img', 'aria-label': '64 bản đồ nhỏ, mỗi lần tính một ô. Danh sách ngay sau đây mô tả từng ô.' });
+  const canvas = h('canvas', { role: 'img', 'aria-label': '64 bản đồ nhỏ, mỗi lượt chạy một ô. Danh sách ngay sau đây mô tả từng ô.' });
   const big = h('canvas', { role: 'img' });
   const over = s('svg', { role: 'img' });
-  const cells = RING.map(([r, c], k) => h('div', { class: 'mini', role: 'option', id: `lan-${k + 1}`, 'aria-selected': 'false', tabindex: '-1', 'aria-label': `Lần ${k + 1}, gió mạnh nhất ${fmt.number(peak[k], 1)} m/s`, style: `grid-area:${r + 1}/${c + 1}` }));
+  const cells = RING.map(([r, c], k) => h('div', { class: 'mini', role: 'option', id: `lan-${k + 1}`, 'aria-selected': 'false', tabindex: '-1', 'aria-label': `Lượt ${k + 1}, gió mạnh nhất ${fmt.number(peak[k], 1)} m/s`, style: `grid-area:${r + 1}/${c + 1}` }));
   const box = h('div', { class: 'cells', role: 'listbox', 'aria-label': '64 bản đồ áp suất' }, cells);
   const pane = h('div', { class: 'tray' }, canvas, box, h('div', { class: 'window', hidden: Boolean(lend) }, big, over));
-  const views = [['value', 'Áp suất'], ['apart', 'Chỗ khác nhau']].map(([v, words]) => h('button', { type: 'button', class: 'key', 'aria-pressed': 'false', onclick: () => { chosen.view = state.view = v; paint(); say(); } }, words));
+  const views = [['value', 'Áp suất'], ['apart', 'Mức khác nhau']].map(([v, words]) => h('button', { type: 'button', class: 'key', 'aria-pressed': 'false', onclick: () => look(v) }, words));
   const scale = h('div', { class: 'scale' });
+  const farther = h('p', { class: 'small', hidden: true, style: 'flex-basis:100%;margin:0' }, 'Trên mỗi bản đồ nhỏ, màu càng sáng thì lượt chạy đó càng lệch xa mức trung bình của cả 64 lượt.'); // true of the colours the living map lends
   const told = h('p', { class: 'told', 'aria-live': 'polite' });
   const agree = h('p', { class: 'agree' });
-  const keyWords = h('p', { class: 'small key-words' }, [['many', 'mỗi lần tính'], ['chosen', 'lần đang mở'], ['median', 'mức giữa'], ['band', 'khoảng chứa 80% số lần']].map(([k, words]) => h('span', {}, h('i', { class: `k-${k}` }), words)));
+  const keyWords = h('p', { class: 'small key-words' }, [['many', 'mỗi lượt chạy'], ['chosen', 'lượt đang mở'], ['median', 'mức giữa'], ['band', 'khoảng chứa 80% số lượt']].map(([k, words]) => h('span', {}, h('i', { class: `k-${k}` }), words)));
   const w = windChart(m, { step: () => state.t, member: () => state.k, move: (t) => turn(t), name: place.name });
   const pick = (words, k) => h('button', { type: 'button', class: 'key', onclick: () => { chosen.k = k; choose(k); } }, words);
   const { stats } = m;
@@ -129,8 +130,8 @@ function tray(body, ctx, place, m, P, land, before) {
     h('thead', {}, h('tr', {}, ['Giờ Việt Nam', '10% thấp', 'mức giữa', '10% cao', 'độ phân tán'].map((t) => h('th', { scope: 'col' }, t)))),
     h('tbody', {}, m.times.map((t, i) => h('tr', {}, h('th', { scope: 'row' }, `${fmt.time(t)} ${fmt.date(t)}`), [stats.p10, stats.p50, stats.p90, stats.sd].map((x) => h('td', {}, fmt.number(x[i], 1))))))));
   const winds = m.places.map((p) => p.name).filter(Boolean);
-  const picks = h('div', { class: 'keys picks' }, pick('Lần gió mạnh nhất', strongest), nearest && Number.isFinite(Math.min(...nearest)) && pick('Lần bão vào gần nhất', least(nearest)), pick('Lần gió nhẹ nhất', least(peak)));
-  const spreadSays = h('p', { class: 'small tan' }, `Độ phân tán (độ lệch chuẩn giữa 64 lần), m/s${stats.sd.at(-1) > 1.5 * stats.sd[0] && stats.sd.at(-1) > 0.9 * Math.max(...stats.sd) ? '. Càng về sau càng phân tán.' : `. Phân tán nhất lúc ${fmt.moment(m.times[stats.sd.indexOf(Math.max(...stats.sd))])}.`}`);
+  const picks = h('div', { class: 'keys picks' }, pick('Lượt gió mạnh nhất', strongest), nearest && Number.isFinite(Math.min(...nearest)) && pick('Lượt bão vào gần nhất', least(nearest)), pick('Lượt gió nhẹ nhất', least(peak)));
+  const spreadSays = h('p', { class: 'small tan' }, `Độ phân tán (độ lệch chuẩn giữa 64 lượt), m/s${stats.sd.at(-1) > 1.5 * stats.sd[0] && stats.sd.at(-1) > 0.9 * Math.max(...stats.sd) ? '. Càng về sau càng phân tán.' : `. Phân tán nhất lúc ${fmt.moment(m.times[stats.sd.indexOf(Math.max(...stats.sd))])}.`}`);
   const whence = h('p', { class: 'small' }, numbersOf(ctx), ` ${note(ctx)} ${FIELD} Mỗi đường là gió lớn nhất trong ${winds.length || m.places.length} nơi${winds.length ? `: ${winds.join(', ')}` : ''}.`);
   const six = h('p', {}, 'Mô hình chỉ cho số liệu 6 giờ một lần, ứng với các chấm. Đoạn nối giữa hai chấm chỉ để dễ nhìn: lúc gió mạnh nhất có thể rơi vào giữa.');
   if (!lend) body.replaceChildren(
@@ -138,10 +139,10 @@ function tray(body, ctx, place, m, P, land, before) {
     h('div', { class: 'bench' },
       h('div', { class: 'left' }, pane,
         h('div', { class: 'under' }, h('div', { class: 'keys', role: 'group', 'aria-label': 'Các ô nhỏ vẽ gì' }, views), scale),
-        h('p', { class: 'small tan' }, 'Ô lớn: áp suất của lần đang mở, càng sáng càng thấp. Đường cong nối những chỗ áp suất bằng nhau (đường đẳng áp, isobar).')),
+        h('p', { class: 'small tan' }, 'Ô lớn: áp suất của lượt đang mở, càng sáng càng thấp. Đường cong nối những chỗ áp suất bằng nhau (đường đẳng áp, isobar).')),
       h('div', { class: 'right' }, told,
         picks,
-        h('h3', {}, `Gió ở ${place.name}, 64 lần tính${ctx.example ? ' giả định' : ''}`), w.chart,
+        h('h3', {}, `Gió ở ${place.name}, 64 lượt chạy${ctx.example ? ' giả định' : ''}`), w.chart,
         keyWords, spreadSays, w.wide))),
     h('div', { class: 'split wide-left after' },
       h('div', { class: 'read' }, agree,
@@ -184,7 +185,7 @@ function tray(body, ctx, place, m, P, land, before) {
     g.clearRect(0, 0, canvas.width, canvas.height);
     const [W, H] = [(cw - 1) * ratio, (ch - 1) * ratio];
     RING.forEach(([r, c], k) => {
-      P.paint(k, state.t, state.view, PER, image);
+      P.paint(k, state.t, state.view, PER, image, lend?.scale(state.view));
       sheetTo.putImageData(image, 0, 0);
       const [x, y] = [c * cw * ratio, r * ch * ratio];
       g.setTransform(1, 0, 0, 1, x, y);
@@ -244,8 +245,8 @@ function tray(body, ctx, place, m, P, land, before) {
       points.map((p) => s('circle', { class: p[0] <= state.t ? 'gone' : '', cx: X(p[2]), cy: Y(p[1]), r: p[0] === state.t ? 6 : 2.6 }))));
     const home = [X(place.lon), Y(place.lat)];
     const low_ = !paths[state.k].length && lowAt % field.w > 6 && lowAt % field.w < field.w - 7 && lowAt / field.w > 8 && lowAt / field.w < field.h - 8;
-    big.setAttribute('aria-label', `Màu áp suất của lần ${state.k + 1}.`);
-    over.setAttribute('aria-label', `Bản đồ áp suất của lần ${state.k + 1}, thấp nhất ${Math.round(low)} hPa, cao nhất ${Math.round(high)} hPa.`);
+    big.setAttribute('aria-label', `Màu áp suất của lượt ${state.k + 1}.`);
+    over.setAttribute('aria-label', `Bản đồ áp suất của lượt ${state.k + 1}, thấp nhất ${Math.round(low)} hPa, cao nhất ${Math.round(high)} hPa.`);
     over.replaceChildren(s('path', { class: 'isobar', d: thin.join('') }), ...storm, ...names,
       ...isles.map(([n, x, y]) => tag(x, y, n)),
       ...(low_ ? [tag((lowAt % field.w) * kx, Math.floor(lowAt / field.w) * ky + 6, 'thấp')] : []),
@@ -254,9 +255,10 @@ function tray(body, ctx, place, m, P, land, before) {
 
   // ---- choosing and saying
   function key() {
+    farther.hidden = state.view === 'value';
     const [ends, words] = state.view === 'value'
       ? [[`${P.lowest < P.bottom ? '≤\u00a0' : ''}${P.bottom}`, `${P.top}\u00a0hPa`], 'thấp ← áp suất → cao']
-      : [[`≤\u00a0−${fmt.number(P.reach, P.reach % 1 ? 1 : 0)}`, `≥\u00a0+${fmt.number(P.reach, P.reach % 1 ? 1 : 0)}\u00a0hPa`], 'thấp hơn ← trung bình 64 lần → cao hơn'];
+      : [[`≤\u00a0−${fmt.number(P.reach, P.reach % 1 ? 1 : 0)}`, `≥\u00a0+${fmt.number(P.reach, P.reach % 1 ? 1 : 0)}\u00a0hPa`], 'thấp hơn ← trung bình 64 lượt → cao hơn'];
     const colours = css(state.view).split(',').reverse().join(',');
     scale.replaceChildren(h('span', {}, ends[0]), h('i', { style: `background:linear-gradient(90deg,${colours})` }), h('span', {}, ends[1]), h('small', {}, words));
   }
@@ -273,12 +275,13 @@ function tray(body, ctx, place, m, P, land, before) {
     const { k } = state;
     const top = m.wind[k].indexOf(peak[k]);
     const far = m.stormKm?.[k][state.t];
-    told.replaceChildren(h('b', {}, `Lần ${k + 1}`), `${lend ? '' : ' đang mở ở giữa'}. Vào giờ này, gió ở ${place.name} là `, h('b', {}, fmt.unit(m.wind[k][state.t], 1, 'm/s')), `; mạnh nhất ${fmt.unit(peak[k], 1, 'm/s')}, lúc ${fmt.moment(m.times[top])}.`,
+    told.replaceChildren(h('b', {}, `Lượt ${k + 1}`), `${lend ? '' : ' đang mở ở giữa'}. Vào giờ này, gió ở ${place.name} là `, h('b', {}, fmt.unit(m.wind[k][state.t], 1, 'm/s')), `; mạnh nhất ${fmt.unit(peak[k], 1, 'm/s')}, lúc ${fmt.moment(m.times[top])}.`,
       far !== null && far !== undefined ? ` Tâm bão đang cách ${fmt.unit(far, 0, 'km')}.` : m.stormKm && paths[k].length ? ' Vào giờ này chưa có hoặc không còn tâm bão.' : '');
     const gap = P.gap(state.t);
     agree.replaceChildren(gap < 4 ? h('b', {}, '64 bản đồ gần như chồng khít.') : gap < 12 ? h('b', {}, '64 bản đồ đã tách nhau ra.') : h('b', {}, '64 bản đồ rất khác nhau.'),
-      ` Vào giờ này, hai lần tính lệch nhau nhiều nhất ${fmt.unit(gap, 1, 'hPa')} ở cùng một chỗ. ${gap < 4 ? `${state.view === 'value' ? '' : `Thang màu đã được phóng đại: cả thang chỉ rộng ${fmt.unit(P.reach * 2, P.reach * 2 % 1 ? 1 : 0, 'hPa')}. `}Tức là máy khá nhất quán với chính nó, chưa phải là chắc chắn đúng.` : 'Mỗi lần là một câu chuyện có thể xảy ra, không lần nào là “đáp án”.'}`);
+      ` Vào giờ này, hai lượt chạy lệch nhau nhiều nhất ${fmt.unit(gap, 1, 'hPa')} ở cùng một chỗ. ${gap < 4 ? `${lend || state.view === 'value' ? '' : `Thang màu đã được phóng đại: cả thang chỉ rộng ${fmt.unit(P.reach * 2, P.reach * 2 % 1 ? 1 : 0, 'hPa')}. `}Tức là máy khá nhất quán với chính nó, chưa phải là chắc chắn đúng.` : 'Mỗi lượt là một câu chuyện có thể xảy ra, không lượt nào là “đáp án”.'}`);
   }
+  function look(v) { if (v !== state.view) { chosen.view = state.view = v; paint(); say(); } lend?.looks?.(v); }
   function turn(t) { if (t === state.t) return; state.t = t; chosen.time = m.times[t]; say(); w.turn(t); paint(); lend?.turned?.(t); }
   function choose(k, focus = false) {
     cells[state.k].setAttribute('aria-selected', 'false');
@@ -309,6 +312,6 @@ function tray(body, ctx, place, m, P, land, before) {
   new ResizeObserver(fit).observe(pane);
   choose(state.k);
   fit();
-  return { parts: { pane, views: h('div', { class: 'keys', role: 'group', 'aria-label': 'Các ô nhỏ vẽ gì' }, lend ? views : []), scale, told, picks, agree, lead, clock, keyWords, spreadSays, spread: w.wide, whence, six, table }, start: { ...state },
-    turn, fit, choose: (k) => { if (k !== state.k) choose(k); }, state: () => (Object.keys(chosen).length ? { ...chosen } : null) };
+  return { parts: { pane, views: h('div', { class: 'keys', role: 'group', 'aria-label': 'Các ô nhỏ vẽ gì' }, lend ? [...views, farther] : []), scale, told, picks, agree, lead, clock, keyWords, spreadSays, spread: w.wide, whence, six, table }, start: { ...state },
+    turn, fit, look, repaint: paint, choose: (k) => { if (k !== state.k) choose(k); }, state: () => (Object.keys(chosen).length ? { ...chosen } : null) };
 }

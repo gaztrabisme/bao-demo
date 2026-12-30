@@ -13,12 +13,14 @@ import { h } from '../../js/dom.js';
 import { svg, path } from '../../js/pen.js';
 import { Soft, reduced } from './soft.js';
 import { Mix, Veil } from './glass.js';
+import { Storms } from './storm.js';
 import { PlainMix, PlainVeil, PlainStrokes } from './plain.js';
 
 const DATA = { w: 99.6, e: 130.2, s: mercY(4.6), n: mercY(25.4) };
 const NORTH = mercY(29.6);
 const WHOLE = { x: 113, y: 16.2, w: 40, h: 36 }; // map degrees under everything: what is not yet painted finely
 const TRIES = 64;
+const Storms_ = Storms.prototype;
 export const COUNTRY = [[102.2, mercY(8.2)], [114.6, mercY(23.6)]];
 export const LAYERS = ['wind', 'pressure', 'spread', 'paths'];
 const MORE = 1.14; // a board is painted a little larger than the window
@@ -159,8 +161,11 @@ export class Scene {
   get storm3() { this.sky?.resolve(); return this.skyOn ? this.sky.storm : this.storm_; } // the storm as it is drawn at this hour
 
   // ---- what the numbers give to paint. kind 'wind', or 'lines' when there is no answer
-  async load(map) {
+  async load(map, first = true, pressure = null) {
     this.coast ??= await loadCoast();
+    const flow = !first && !reduced() && !!this.kind;
+    const was = flow && this.skyOn && this.sky.windNow ? { storm: this.sky.storm, wind: this.sky.windNow.slice(), mean: this.sky.pressure?.mean } : null;
+    if (flow && !map?.times?.length && this.kind === 'wind') this.still(420); // no numbers: the picture goes and leaves the coast
     this.kind = map?.times?.length ? 'wind' : 'lines';
     this.map = map;
     this.fields = new Map();
@@ -173,6 +178,30 @@ export class Scene {
     this.at_ = this.painted = null;
     if (this.kind === 'wind') { this.blend(clamp(this.t.v, 0, this.last)); this.strokes.blow(this.field); this.strokes.storm = this.storm_; } else this.land();
     this.sky?.setMap(this.kind === 'wind' ? map : null);
+    this.pressure = this.kept = this.inlayGrid = null;
+    if (pressure && this.kind === 'wind') this.setPressure(pressure);
+    this.renewed = !first;
+    if (was && this.kind === 'wind') this.pour(was);
+  }
+  // Another map under the same sky: the storm grows or goes from the shape and place it has, the wind turns, both in one
+  // movement. The sky mixes from one run to another already; here the picture of before is given to it as the first.
+  pour({ storm, wind, mean }) {
+    const { sky } = this;
+    const { storms, own } = sky;
+    sky.from = storm;
+    sky.before = undefined;
+    if (mean && sky.pressure && mean.length === sky.pressure.mean.length) { sky.kept.set('was', mean); sky.before = 'was'; }
+    own.jump(0);
+    own.to = 1;
+    for (const e of [sky.on.paths, sky.on.beads, sky.open]) { const { to } = e; e.jump(0); e.to = to; }
+    storms.field = function field(i) {
+      const real = Storms_.field.call(this, i);
+      if (own.v >= 1) { delete this.field; return real; }
+      if (!this.kept.has(`${i}/all`) || real.data.length !== wind.length) return real; // where the new storm is, is asked of the new wind alone
+      const data = real.data.map((v, k) => wind[k] + (v - wind[k]) * own.v);
+      return Object.assign(Object.create(Field.prototype), real, { data });
+    };
+    this.dirty = true;
   }
   fieldAt(i) { if (!this.fields.has(i)) this.fields.set(i, new Field(this.map.wind, i)); return this.fields.get(i); }
   centres(t) { return this.paths.map((p) => centreAt(p, t)).filter(Boolean); }
@@ -305,7 +334,7 @@ export class Scene {
 
   aim(cam, now = false) {
     const g = this.goal;
-    const same = !now && Math.abs(g.s / cam.s - 1) < 0.004 && Math.hypot(g.x - cam.x, g.y - cam.y) * cam.s < 1.5;
+    const same = !now && !this.renewed && Math.abs(g.s / cam.s - 1) < 0.004 && Math.hypot(g.x - cam.x, g.y - cam.y) * cam.s < 1.5;
     if (!same) {
       this.cx.set(cam.x, { now });
       this.cy.set(cam.y, { now });
@@ -315,6 +344,7 @@ export class Scene {
     const key = [this.w, this.h, this.kind, this.at_, cam.x, cam.y, cam.s].join();
     if (now && key === this.painted && this.plates.length) { this.dirty = true; return; } // the very same view: painted already
     this.painted = now ? key : null;
+    this.renewed = false;
     if (now) { this.strokes.view(cam, this.w, this.h, this.weak ? 0.5 : 1); this.plates.splice(0).forEach((p) => this.free(p)); }
     if (!this.plates.length) this.base();
     if (!same || now) this.board(this.goal, now ? 0 : 480, now ? 0 : 90);
@@ -558,7 +588,7 @@ export class Scene {
     this.follows?.(cam);
   }
 
-  still() { // readers who want no travel get a short fade from the picture before
+  still(ms = 170) { // readers who want no travel get a short fade from the picture before
     if (!this.w || !this.plates.length) return;
     const ctx = this.ghost.getContext('2d');
     ctx.clearRect(0, 0, this.ghost.width, this.ghost.height);
@@ -566,7 +596,7 @@ export class Scene {
     for (const c of [...(this.skyOn ? [] : [this.mix.canvas, this.brush.canvas]), this.over, this.veil.canvas]) if (!c.hidden) { ctx.globalAlpha = c === this.brush.canvas ? this.strong.v : 1; ctx.drawImage(c, 0, 0, this.ghost.width, this.ghost.height); }
     ctx.globalAlpha = 1;
     this.ghost.getAnimations().forEach((a) => a.cancel());
-    this.ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 170, easing: 'linear' });
+    this.ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms, easing: 'linear' });
   }
 }
 

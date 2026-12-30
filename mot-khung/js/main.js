@@ -131,6 +131,7 @@ function sayAnswer(a) {
     h('p', { class: 'below' }, bind(below)),
     name ? null : button(W.chooseHome, 'choose'));
 }
+const nothing = (a) => a?.state === 'down' && S.place && fill(C.no_data_place, { place: placeById(S.place)[1] });
 function sayFacts(a) {
   const t = a.text ?? {};
   const has = good(a) && S.runs;
@@ -142,11 +143,12 @@ function sayFacts(a) {
   facts.replaceChildren(grip(), h('div', { class: 'roll', tabindex: '-1' },
     t.when && h('p', { class: 'strong' }, bind(t.when)),
     t.level && h('p', { class: 'strong' }, t.level),
-    !t.when && t.headline && h('p', { class: 'strong' }, bind(t.headline)),
+    has && S.count?.raised && h('p', { test: 'raised' }, S.count.n8 ? fill(C.level_raised, { n8: S.count.n8 }) : C.level_raised_none),
+    !t.when && (nothing(a) || t.headline) && h('p', { class: 'strong' }, bind(nothing(a) || t.headline)),
+    t.sure && h('p', {}, bind(t.sure)),
     has && both && h('p', { test: 'counted' }, N ? h('i', { class: 'swatch' }) : null, both[0], centre ? mark : null, String(centre), both[1]),
     has && centre > strong && h('p', {}, C.why_centre),
     has && N > 0 && S.count.until && h('p', { class: 'fine' }, W.farDays),
-    t.sure && h('p', {}, bind(t.sure)),
     t.effect && h('p', {}, t.effect),
     t.after && h('p', {}, bind(t.after)),
     has && h('p', { class: 'fine' }, C.wind_unit, ' ', C.real_wind_note),
@@ -165,19 +167,20 @@ function runWords(k) {
     S.count?.until && !S.count.runs.has(k) && S.count.late.has(k) && W.farDays].filter(Boolean);
 }
 function sayRun() {
-  if (!S.runs) { runBox.replaceChildren(h('p', {}, S.answer?.text?.headline ?? S.answer?.front?.big ?? '')); return; }
+  if (!S.runs) { runBox.replaceChildren(h('p', {}, nothing(S.answer) || (S.answer?.text?.headline ?? S.answer?.front?.big ?? ''))); return; }
   runBox.replaceChildren(...(S.run === null ? [h('h2', {}, C.runs_title), h('p', {}, C.runs_hint)]
     : [h('div', { class: 'run-head' }, h('h2', {}, fill(C.run_n, { N: S.run + 1 })), h('button', { type: 'button', class: 'link', test: 'all-runs', onclick: () => setRun(null) }, C.all_runs)), ...runWords(S.run).map((t) => h('p', {}, bind(t)))]));
   fit();
 }
+const keyEnds = (k, flat) => { const [a, b] = k === 1 ? (flat ? ['992', '1014'] : ['970', '1010']) : ['0', flat ? '6' : '10']; return [a, h('i', {}), `${b}${NB}hPa`]; };
 function sayMap() { // what the map shows, in one line, with the key of its colours
   const ownRun = layerNow() === 1 && S.run !== null;
   const flat = scene.weak || scene.skyFailed; // the older painting, with its own colours and no gold line
-  const key = S.layer === 1 ? (flat ? ['992', `1014${NB}hPa`] : ['970', `1010${NB}hPa`]) : S.layer === 2 ? ['0', `${flat ? 6 : 10}${NB}hPa`] : null;
+  const key = S.layer === 1 || S.layer === 2;
   const clouds = !flat && scene.kind === 'wind' && scene.stormy;
-  const line = S.layer === 2 ? (flat ? C.spread_note : `${C.differ_line}.`) : ownRun ? fill(C.one_run_note, { N: S.run + 1 })
+  const line = S.layer === 2 ? (flat ? C.spread_note : `${C.differ_line}.`) : S.layer === 3 && scene.paths.length ? C.paths_note : ownRun ? fill(C.one_run_note, { N: S.run + 1 })
     : [S.layer === 0 && clouds && C.cloud_drawn, S.run !== null && S.layer !== 1 ? C.mean_wind_only : C.mean_note].filter(Boolean).join(' ');
-  mapNote.replaceChildren(...[key && h('span', { class: flat ? 'key plain' : 'key', 'data-k': S.layer }, key[0], h('i', {}), key[1]), line].filter(Boolean));
+  mapNote.replaceChildren(...[key && h('span', { class: flat ? 'key plain' : 'key', 'data-k': S.layer }, ...keyEnds(S.layer, flat)), line].filter(Boolean));
   lowNote.hidden = S.layer !== 1 && (flat || S.layer !== 2);
   lowNote.textContent = S.layer === 2 ? C.spread_note : C.pressure_note;
   scene.whose(ownRun ? S.run : null);
@@ -279,12 +282,15 @@ function pulls(e) {
 }
 sheets.forEach(pulls);
 let panelTimer = 0;
-function showPanel() { // the words that are there stay until the next ones come
+let gone = -1000; // when the last words left their place
+function showPanel() { // what goes is gone before the next words come; behind a travelling headline neither is seen
   const next = S.pick ? null : [null, facts, deep, under?.el][S.depth];
   clearTimeout(panelTimer);
   if (next === S.panel) return;
-  const swap = () => { S.panel?.classList.remove('on'); S.panel = next; next?.classList.add('on'); };
-  if (reduced() || !ready) swap(); else panelTimer = setTimeout(swap, S.panel ? (next ? 150 : 40) : wide.matches ? 500 : 330);
+  if (S.panel) { S.panel.classList.remove('on'); S.panel = null; gone = performance.now(); }
+  const wait = gone + 130 - performance.now();
+  const come = () => { S.panel = next; next?.classList.add('on'); };
+  if (reduced() || !ready || wait <= 0) come(); else panelTimer = setTimeout(come, wait);
 }
 
 // ------------------------------------------------------------------------------------------------ where things belong
@@ -354,7 +360,7 @@ function place_(now = false) { // the style sheet has laid the page out: send ev
   } else {
     sheet.left.set(-60, { now });
     sheet.top.set(-40, { now });
-    const lower = S.pick ? rect(pick).top : said.top;
+    const lower = S.pick ? rect(pick).top : S.depth === 3 ? rect(under.el).top : said.top; // in the fourth depth the answer stands at the top
     sheet.bottom.set(hi - lower + 8, { now });
     clear.top = label_ + (D ? 30 : 54);
     clear.bottom = hi - lower + 22;
@@ -439,39 +445,46 @@ function layDays() {
   }
 }
 
-// Words that move from one layout to the next: each line travels as one, from where the eye last saw it. A line that
-// joins the one above first goes to its side and then up, one that leaves it first goes down: no word crosses another.
+// The headline travels from one layout to the next as one piece. While it is under way nothing else is written: what
+// stood beside it goes first, what belongs to the new layout comes when it has arrived (`data-fly` in khung.css), so
+// that words never lie over words, also when the change is turned back midway. Where its lines break anew, it does so in
+// one dimmed moment, while it is small.
 const units = () => [...say.querySelectorAll(':scope > div:not(.old) .w')];
-const FRAMES = Array.from({ length: 25 }, (_, j) => j / 24);
+const FLY = 540; // ms
+const [HOLD, NUDGE] = [80, 300];
+const DIM = 0.36;
+let flight = 0;
+const flying = () => flight !== 0;
+function fly(ms) {
+  root.dataset.fly = '';
+  clearTimeout(flight);
+  const settled = () => [chart.top, chart.base].every((s) => Math.abs(s.v - s.to) < 5); // the names on the chart come when it stands
+  const land = () => { if (S.depth && !settled()) flight = setTimeout(land, 30); else { flight = 0; delete root.dataset.fly; } };
+  flight = setTimeout(land, ms);
+}
+const mix = (p, q, f) => p + (q - p) * f;
+const corner = (r) => [Math.min(...r.map((x) => x.left)), Math.min(...r.map((x) => x.top))];
+const breaks = (r) => r.map((x, i) => (i && x.top > r[i - 1].top + r[i - 1].height * 0.5 ? '|' : '.')).join('');
 function flow(change) {
+  const old = say.querySelector('.old');
+  const block = sayNow();
   const words_ = units();
+  const seen_ = Math.max(Number(getComputedStyle(block).opacity), old ? Number(getComputedStyle(old).opacity) : 0);
   const was = words_.map(rect);
+  const below = block.querySelector?.('.below');
+  const last = below && !flying() && getComputedStyle(below).visibility === 'visible' ? [rect(below), getComputedStyle(below).opacity] : null;
   const seen = moving().map((e) => [e, rect(e), getComputedStyle(e).opacity > 0.05]);
   change();
   if (reduced()) return;
   words_.forEach((e) => e.getAnimations().forEach((a) => a.cancel()));
   const to = words_.map(rect);
-  const big = words_.map((e) => !!e.closest('.big'));
-  const first = big.indexOf(true);
-  const line = (r, i) => (big[i] ? Math.round((r[i].top - r[first].top) / r[i].height) : 0);
-  const leads = new Map();
-  words_.forEach((e, i) => {
-    const [a, b] = [line(was, i), line(to, i)];
-    const key = `${big[i]}${a}${b}`;
-    if (!leads.has(key)) leads.set(key, i);
-    const l = leads.get(key);
-    const row = Math.sign(a - b);
-    const k = was[i].height / (to[i].height || 1);
-    if (Math.abs(was[i].left - to[i].left) + Math.abs(was[i].top - to[i].top) < 1 && Math.abs(k - 1) < 0.01) return;
-    e.animate(FRAMES.map((t) => {
-      const go_ = ease(t);
-      const side = ease(row > 0 ? t / 0.62 : row < 0 ? (t - 0.2) / 0.8 : t);
-      const under = row > 0 ? to[i].height * (ease(t / 0.45) - ease((t - 0.40) / 0.6)) : row < 0 ? to[i].height * 0.9 * (ease(t / 0.42) - ease((t - 0.1) / 0.9)) : 0;
-      const mix = (p, q, f) => p + (q - p) * f;
-      const x = mix(was[l].left, to[l].left, side) + mix(was[i].left - was[l].left, to[i].left - to[l].left, go_);
-      return { transform: `translate(${(x - to[i].left).toFixed(2)}px,${(mix(was[i].top, to[i].top, go_) - to[i].top + under).toFixed(2)}px) scale(${mix(k, 1, go_).toFixed(4)})` };
-    }), { duration: TRAVEL });
-  });
+  const far = Math.max(0, ...was.map((r, i) => Math.max(Math.abs(r.left - to[i].left), Math.abs(r.top - to[i].top), Math.abs(r.height - to[i].height))));
+  if (far >= 1) travel(block, words_, was, to, { old, seen_, near: far < 70 });
+  if (last && S.depth) { // the line under the headline stays where it was and goes
+    const n = rect(below);
+    const stay = { visibility: 'visible', width: `${last[0].width}px`, transform: `translate(${last[0].left - n.left}px,${last[0].top - n.top}px)` };
+    below.animate([{ ...stay, opacity: last[1] }, { ...stay, opacity: 0 }], { duration: 90 });
+  }
   // the sheets beside: what goes stays where it was while it fades, what remains comes along
   for (const [e, r, on] of seen) {
     if (!on) continue;
@@ -483,8 +496,43 @@ function flow(change) {
     e.animate(FRAMES.map((t) => ({ transform: `translate(${dx * (stays ? 1 - ease(t) : 1)}px,${dy * (stays ? 1 - ease(t) : 1)}px)` })), { duration: stays ? TRAVEL : 320, id: 'way' });
   }
 }
-const moving = () => (wide.matches ? [facts, deep, head, days] : [head, days]);
+const FRAMES = Array.from({ length: 25 }, (_, j) => j / 24);
+function travel(block, words_, was, to, { old, seen_, near }) {
+  const b = Math.max(0, words_.findIndex((e) => e.closest('.big')));
+  const hold = flying() ? 0 : HOLD;
+  const again = breaks(was) !== breaks(to);
+  const ms = near && !again ? NUDGE : hold + FLY - HOLD;
+  const k = was[b].height / (to[b].height || 1); // how much larger the headline is seen now than it will be
+  const [o, n] = [corner(was), corner(to)];
+  const way = (t) => ease((t * ms - hold) / (ms - hold));
+  const small = k > 1 ? (k - 1.3) / (k - 1) : 0.3 / (1 / k - 1); // the point at which it is a third larger than its smaller size
+  const turn = clamp(Number.isFinite(small) ? small : 0.5, k > 1 ? 0.5 : 0.08, k > 1 ? 0.92 : 0.5);
+  let at = 0;
+  while (at < 1 && way(at) < turn) at += 0.01;
+  at = clamp(at, 0.02, 0.98);
+  const steps = FRAMES.flatMap((t, i) => (again && t >= at && (i === 0 || FRAMES[i - 1] < at) ? [[at, 0], [at, 1], ...(t > at ? [[t, 1]] : [])] : [[t, again && t < at ? 0 : 1]]));
+  words_.forEach((e, i) => {
+    e.animate(steps.map(([t, after]) => {
+      const f = way(t);
+      const [x0, y0] = [mix(o[0], n[0], f), mix(o[1], n[1], f)];
+      let [x, y, size] = [mix(was[i].left, to[i].left, f), mix(was[i].top, to[i].top, f), mix(was[i].height, to[i].height, f)];
+      if (again) {
+        const [r, from, s] = after ? [to[i], n, mix(k, 1, f)] : [was[i], o, mix(1, 1 / k, f)];
+        [x, y, size] = [x0 + (r.left - from[0]) * s, y0 + (r.top - from[1]) * s, r.height * s];
+      }
+      return { offset: t, transform: `translate(${(x - to[i].left).toFixed(2)}px,${(y - to[i].top).toFixed(2)}px) scale(${(size / (to[i].height || 1)).toFixed(4)})` };
+    }), { duration: ms });
+  });
+  old?.remove(); // words of before, still going: these take their place as bright as those were
+  block.getAnimations().forEach((a) => a.cancel());
+  const dims = [[0, seen_], [Math.min(110 / ms, 0.9), 1]];
+  if (again) { const w = 100 / ms; dims.splice(1, 1, ...(at > w + 0.02 ? [[at - w, 1]] : []), [at, DIM], [Math.min(at + w, 0.99), 1]); }
+  block.animate([...dims, [1, 1]].map(([offset, opacity]) => ({ offset, opacity })), { duration: ms });
+  fly(ms);
+}
+const moving = () => (wide.matches ? [facts, deep, head, days, notes] : [head, days, notes.lastChild]); // on a phone the first of the notes hangs at the top of the map
 const remains = (e) => !S.pick && (e === facts || e === deep ? false : S.depth > 0);
+const OUT = 120; // ms
 function swapWords(a) { // new words in the place of the old ones
   const fresh = sayAnswer(a);
   const old = say.querySelector(':scope > div:not(.old)');
@@ -495,9 +543,10 @@ function swapWords(a) { // new words in the place of the old ones
     old.setAttribute('aria-hidden', 'true');
     old.querySelectorAll('[data-test]').forEach((e) => delete e.dataset.test);
     if (S.depth && wide.matches) old.style.inset = '0 0 auto';
-    old.animate([{ opacity: 1 }, { opacity: 1, offset: 0.3 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).finished.then(() => old.remove(), () => {});
+    // one after the other in the same place: never both at once
+    old.animate([{ opacity: getComputedStyle(old).opacity }, { opacity: DIM, offset: 0.99 }, { opacity: 0 }], { duration: OUT, fill: 'forwards' }).finished.then(() => old.remove(), () => {});
     say.prepend(fresh);
-    fresh.animate([{ opacity: 0 }, { opacity: 0, offset: 0.25 }, { opacity: 1 }], { duration: 380 });
+    fresh.animate([{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: DIM, offset: 0.301 }, { opacity: 1 }], { duration: OUT / 0.3 });
   } else { const same = old?.textContent === fresh.textContent; say.replaceChildren(fresh); if (!reduced() && !same && !S.pick) fresh.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' }); }
   if (held) fresh.querySelector('.home')?.focus({ preventScroll: true });
 }
@@ -505,20 +554,23 @@ function swapWords(a) { // new words in the place of the old ones
 // ------------------------------------------------------------------------------------------------ changes
 function settleHour(now = false) { // which hour the picture shows: on the first layer always the one the words speak of
   if (scene.kind !== 'wind') return;
-  const to = S.depth === 0 || S.hour === null ? S.step : S.hour;
+  const next = Math.min(scene.last, Math.ceil(later(new Date().toISOString()))); // the first hour from now on
+  const to = S.depth === 0 ? S.step : S.hour ?? Math.max(S.step, next);
   scene.t.set(to, { now });
 }
-const layerNow = () => (S.depth === 3 ? (S.stop === 4 ? 1 : 0) : S.layer);
+const layerNow = () => (S.depth === 3 ? (S.stop === 4 ? (under?.apart() ? 2 : 1) : 0) : S.layer);
 function dress() { // attributes and coats that follow from the state
   root.dataset.depth = Math.min(2, S.depth); // the fourth depth is laid out as the third, and `data-stop` says the rest
-  if (S.pick) root.dataset.pick = ''; else delete root.dataset.pick;
+  if (S.pick) root.dataset.pick = ''; else if ('pick' in root.dataset) { delete root.dataset.pick; gone = performance.now(); }
   dial.style.setProperty('--at', S.depth);
   [...dial.querySelectorAll('button')].forEach((b, d) => b.setAttribute('aria-pressed', String(d === S.depth)));
   scene.from = touch;
+  counted_ ||= S.depth === 3 && S.stop > 2;
   const all = S.depth >= 2 && !S.pick;
   scene.pathsOn.set(all && (S.depth === 2 || [4, 5, 6].includes(S.stop)) ? 1 : 0);
   scene.placesOn.set(S.pick ? 1 : 0);
-  scene.islesOn.set(S.pick || S.depth === 2 || (S.depth === 3 && S.stop > 2) ? 1 : 0);
+  const isles = S.pick || S.depth === 2 || (S.depth === 3 && S.stop > 2);
+  scene.islesOn.set(isles ? 1 : 0, isles ? {} : { ms: 200 });
   scene.layer(all && scene.kind === 'wind' ? layerNow() : 0, touch);
   scene.look = all || (S.depth === 3 && S.stop === 4 && !S.pick) ? LAYERS[layerNow()] : 'storm';
   scene.chosen = runShown() ? S.run : null;
@@ -545,6 +597,34 @@ function needPressure() { if (S.depth >= 2) data.pressure().then((p) => { if (sc
 function openUnder() {
   return (opening ??= import('../../mot-khung-3d-thu/js/deep.js').then((m) => { under = m.mountDeep(lends); sheets.push(under.el); pulls(under.el); }).catch((e) => { console.warn(e); opening = null; }));
 }
+// The fourth depth opens when all of it is there: its style, its first words, the globe. Until then this page stays as it is
+// and can be used; the key says that it was pressed, and the waiting words stand where nothing else is.
+let knock = null;
+function letGo() { clearTimeout(knock?.slow); knock = null; late.hidden = true; late.removeAttribute('style'); late.textContent = C.loading; dial.style.setProperty('--at', S.depth); }
+function knockAt(next, fromHistory) {
+  if (knock) letGo();
+  const mine = knock = { slow: setTimeout(() => sayWait(C.loading), 260) };
+  dial.style.setProperty('--at', 3);
+  openUnder().then(() => under?.ready(next.stop ?? 1)).then(() => {
+    if (knock !== mine) return; // another key was pressed meanwhile
+    if (under) { letGo(); go(next, { fromHistory }); return; }
+    clearTimeout(mine.slow);
+    sayWait(C.failed);
+    setTimeout(() => { if (knock === mine) letGo(); }, 4000);
+  });
+}
+function sayWait(words) {
+  late.textContent = words;
+  late.hidden = false;
+  const { offsetWidth: w, offsetHeight: hi } = late;
+  const top = $('.example').offsetHeight + 8;
+  const full = [...document.querySelectorAll('.say .w, .other .w, .twin, .computed, .tools button, .names > *, .side.on .roll > *, .side.on .layers, .chart-head, .on-chart, .plate, .pick, .foot')]
+    .filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true })).map(rect).filter((r) => r.width && r.height);
+  const free = (x, y) => full.every((r) => x + w + 6 < r.left || x - 6 > r.right || y + hi + 4 < r.top || y - 4 > r.bottom);
+  let at = null;
+  for (let y = top; !at && y < innerHeight - hi - 90; y += 14) for (const x of [(innerWidth - w) / 2, innerWidth - w - 14, 14, innerWidth * 0.7 - w / 2]) if (!at && x + w < innerWidth && free(x, y)) at = [x, y];
+  Object.assign(late.style, { left: `${Math.round((at ?? [14])[0])}px`, top: `${Math.round((at ?? [0, top])[1])}px`, right: 'auto' });
+}
 function goStop(n, { fromHistory = false } = {}) {
   if (n === S.stop || S.depth !== 3) return;
   if (reduced()) scene.still();
@@ -559,12 +639,8 @@ function goStop(n, { fromHistory = false } = {}) {
   if (!fromHistory) level();
 }
 function go(next, { fromHistory = false } = {}) {
-  if (next.depth === 3 && !under) { // the door is still being opened
-    late.textContent = C.loading;
-    late.hidden = false;
-    openUnder().then(() => { late.hidden = !!under; if (under) go(next, { fromHistory }); else { late.textContent = C.failed; setTimeout(() => { late.hidden = true; late.textContent = C.loading; }, 4000); } });
-    return;
-  }
+  if (next.depth === 3 && S.depth !== 3 && !under?.made(next.stop ?? 1)) { knockAt(next, fromHistory); return; }
+  if (knock) letGo();
   const before = { depth: S.depth, pick: S.pick };
   Object.assign(S, next);
   if (before.depth === S.depth && before.pick === S.pick) return;
@@ -578,6 +654,8 @@ function go(next, { fromHistory = false } = {}) {
   if (before.depth !== 3 && S.depth === 3) { S.trail = []; S.stop = next.stop ?? 1; }
   const went = under?.at(S.depth === 3 ? S.stop : 0);
   flow(() => { dress(); });
+  if (before.pick !== S.pick && (S.pick ? before.depth === 2 && S.depth === 2 : S.depth) && !reduced() && !flying()) fly(300); // the names on the chart wait until it stands
+  if (S.depth < 2) setRun(null); // a run has its words only below: it is let go with them
   settleHour();
   if (went) sayMap();
   place_();
@@ -591,7 +669,7 @@ function go(next, { fromHistory = false } = {}) {
 // Back goes one depth up. The browser's history is walked after the page, one step for each depth.
 let index = history.state?.mk ?? 0;
 let walking = false;
-const wanted = () => S.depth + (S.pick ? 1 : 0) + (S.depth === 3 ? S.trail.length : 0);
+const wanted = () => (knock ? 3 : S.depth) + (S.pick ? 1 : 0) + (S.depth === 3 ? S.trail.length : 0);
 function level() {
   if (walking) return;
   while (index < wanted()) history.pushState({ mk: ++index }, '');
@@ -641,6 +719,40 @@ async function choose(id) {
   } finally { waiting--; }
 }
 
+// Another example, chosen in the strip of the public copy: the same frame, place and depth; storm, wind, chart and words
+// flow over as for another place. `home`: the first home of that example, for a reader who has chosen none.
+let counted_ = false; // the later rooms of the fourth depth keep numbers of the example they were made in
+async function turnTo({ situation, home }) {
+  if (counted_) { location.href = `${location.pathname}?vidu=${situation}${hash().replace(/^(#\/[a-z-]+\/[012]).*/, '$1')}`; return; }
+  const mine = ++ticket;
+  const id = home ?? S.place;
+  data.turn(situation);
+  waiting++;
+  when.el.classList.add('off'); // it names the storm of before
+  const words = S.depth > 0 && !S.pick && !reduced(); // the words beside go first and come back after the headline
+  if (words) fly(300);
+  const faded = new Promise((r) => setTimeout(r, reduced() ? 0 : 95));
+  clearTimeout(asking);
+  asking = setTimeout(() => { late.hidden = false; }, 600);
+  try {
+    const beside = S.other?.id !== id ? S.other?.id : null;
+    const [, , , , a, m] = (await Promise.allSettled([id ? data.answer(id) : data.country(), data.seaMap(), id && data.runs(id), id && data.rules(id), beside && data.answer(beside), beside && data.runs(beside), S.depth >= 2 && data.pressure(), faded])).map((r) => r.value);
+    if (mine !== ticket) return;
+    if (reduced()) scene.still();
+    oneMovement();
+    if (words) fly(300);
+    setPlaying(false);
+    hidePoint();
+    setRun(null);
+    S.hour = null;
+    if (id !== S.place) { S.place = id; const p = placeOf(id); scene.hx.set(p.x); scene.hy.set(p.y); }
+    if (S.other) setOther(beside && good(a) && m?.status === 'ok' ? { id: beside, a, m } : null);
+    await load(id);
+    if (S.pick) go({ pick: false }); else if (S.depth === 3 && !good(S.answer)) go({ depth: 2 });
+  } finally { waiting--; if (mine === ticket || !waiting) setTimeout(() => when.el.classList.remove('off'), reduced() ? 0 : TRAVEL - 200); }
+}
+addEventListener('situation', (e) => { if (!ready) return; e.preventDefault(); turnTo(e.detail); });
+
 // ---- a second place on the same chart and map
 async function compareWith(id) {
   if (id === S.place) { go({ pick: false, picking: 'home' }); return; }
@@ -664,8 +776,14 @@ function setOther(o) {
   } else setTimeout(() => { if (!S.other) other.replaceChildren(); }, reduced() ? 0 : 260);
   two.hidden = !o;
 }
-function stopCompare() {
-  if (reduced()) scene.still();
+async function stopCompare() {
+  const was = S.other;
+  if (reduced()) scene.still(); else { // what stands under the second answer comes up only when that is gone
+    fly(300);
+    await new Promise((r) => setTimeout(r, 95));
+    if (!was || S.other !== was || S.pick) return;
+    fly(300);
+  }
   flow(() => { setOther(null); delete root.dataset.two; });
   dress();
   place_();
@@ -682,7 +800,13 @@ async function load(id, first = false) {
     a ??= { state: 'down', front: W.frontDown, text: { headline: C.failed, official: W.official }, province: id && { id, name: placeById(id)[1] } };
     if (!good(a) || !map?.times?.length) map = null;
     if (!good(a) || m?.status !== 'ok') m = null;
-    if (map !== S.map || first) { S.map = map; await scene.load(map); if (mine !== ticket) return; }
+    if (map !== S.map || first) {
+      const pressed = !first && map && (scene.pressure || S.depth >= 2) ? await data.pressure().catch(() => null) : null;
+      if (mine !== ticket) return;
+      S.map = map;
+      await scene.load(map, first, pressed);
+      if (mine !== ticket) return;
+    }
     Object.assign(S, { answer: a, runs: m, count: data.counted(a, m, law) });
     if (!m) { S.run = null; if (S.other) setOther(null); }
     if (map) {
@@ -690,7 +814,10 @@ async function load(id, first = false) {
       scene.need(a.state === 'quiet' || a.state === 'windy' ? Infinity : 6);
       S.step = stepFor(a)(scene);
       if (saved !== scene.fewest) scene.at_ = null;
-      when.set(map.times[S.step], !!scene.storm(S.step));
+      const stormy = !!scene.storm(S.step);
+      when.set(map.times[S.step], stormy);
+      if (stormy && !when.el.hidden) when.el.textContent = fill(C.storm_label, { when: when.el.textContent.slice(W.plateStorm('').length) });
+      when.wide = 0;
     } else when.el.hidden = true;
     if (reduced() && !first) scene.still();
     clearTimeout(asking);
@@ -737,15 +864,15 @@ function ceiling(m) {
 // ---- the address holds the view: place, depth, time, run
 let addressed = 0;
 const stamp = (t) => new Date(Date.parse(S.runs.times[0]) + Math.round(t) * 216e5).toISOString().slice(0, 13);
-const hash = () => S.depth === 3 ? `#/${S.place ?? '-'}/3/${S.stop}` : `#/${S.place ?? '-'}/${S.depth}${S.depth && S.runs ? `/${stamp(scene.t.to)}Z${S.run === null ? '' : `/${S.run + 1}`}` : ''}`;
+const hash = () => S.depth === 3 ? `#/${S.place ?? '-'}/3/${S.stop}${S.stop === 4 && S.runs && S.run !== null && under?.chosen() ? `/${stamp(scene.t.to)}Z/${S.run + 1}` : ''}${under?.tail() ?? ''}` : `#/${S.place ?? '-'}/${S.depth}${S.depth && S.runs ? `/${stamp(scene.t.to)}Z${S.run === null ? '' : `/${S.run + 1}`}` : ''}`;
 function address() {
   clearTimeout(addressed);
   if (!ready) return;
-  addressed = setTimeout(() => { if (S.pick || waiting || drag || S.playing) { address(); return; } if (location.hash !== hash()) history.replaceState(history.state, '', location.pathname + location.search + hash()); }, 160);
+  addressed = setTimeout(() => { if (S.pick || waiting || drag || S.playing) { address(); return; } const to = data.search() + hash(); if (location.search + location.hash !== to) history.replaceState(history.state, '', location.pathname + to); }, 160);
 }
 function readHash() {
-  const u = /^#\/([a-z-]+)\/3(?:\/([1-7]))?$/.exec(location.hash);
-  if (u && (u[1] === '-' || placeById(u[1]))) return { place: u[1] === '-' ? null : u[1], depth: 3, stop: Number(u[2] ?? 1), run: null };
+  const u = /^#\/([a-z-]+)\/3(?:\/([1-7])(?:\/(\d{4}-\d\d-\d\dT\d\d)Z\/(\d\d?))?(\/khac)?(?:\/([a-z]+=[\d.]+(?:,[a-z]+=[\d.]+)*))?)?$/.exec(location.hash);
+  if (u && (u[1] === '-' || placeById(u[1]))) return { place: u[1] === '-' ? null : u[1], depth: 3, stop: Number(u[2] ?? 1), run: u[4] >= 1 && u[4] <= 64 ? u[4] - 1 : null, time: u[3] && Date.parse(`${u[3]}:00:00Z`), apart: !!u[5], limits: u[6] && Object.fromEntries(u[6].split(',').map((x) => x.split('='))) };
   const m = /^#\/([a-z-]+)\/([012])(?:\/(\d{4}-\d\d-\d\dT\d\d)Z)?(?:\/(\d\d?))?$/.exec(location.hash);
   if (!m || (m[1] !== '-' && !placeById(m[1]))) return null;
   return { place: m[1] === '-' ? null : m[1], depth: Number(m[2]), time: m[3] && Date.parse(`${m[3]}:00:00Z`), run: m[4] >= 1 && m[4] <= 64 ? m[4] - 1 : null };
@@ -754,7 +881,7 @@ function openView(v) { // hour and run of an address, once its numbers are here
   if (!S.runs) return;
   const t = v.time ? (v.time - Date.parse(S.runs.times[0])) / 216e5 : NaN;
   if (t >= 0 && t <= scene.last) setHour(Math.round(t));
-  if (v.depth === 2) setRun(v.run);
+  if (v.depth === 2 || (v.stop === 4 && v.run !== null)) setRun(v.run);
 }
 
 function setHour(t, ms = 0) { S.hour = clamp(t, 0, scene.last); address(); scene.t.set(S.hour, ms ? { ms } : { now: true }); }
@@ -965,7 +1092,7 @@ scene.follows = (cam) => {
       const [w, hi] = [when.wide ||= when.el.offsetWidth, 34];
       const reach = (st ? 1.15 + 1.1 * st.much : 0.8) * cam.s;
       const under = S.depth || S.pick ? when.under : (when.under = goal + reach + hi < innerHeight - clear.bottom + 8);
-      const left = clamp(x - w / 2, 10, innerWidth - w - 10);
+      const left = clamp(x - w / 2, wide.matches ? scene.sheet.left.to + 26 : 10, innerWidth - w - 10); // clear of the shade under the words
       let top_ = clamp(under ? y + reach : y - reach - hi, clear.top - 46, innerHeight - 40);
       if (st && home) { // never on the house: below it, or on the other side of the storm
         const [a, b] = scene.px(home.x, home.y, cam);
@@ -1021,6 +1148,7 @@ function markHours() { // names on the chart follow its lines
     const w = (e.wide ||= e.offsetWidth);
     const spot = spots.find(([x, y]) => !taken.some(([a, b, c, d]) => x < a + c + 5 && a < x + w + 5 && y < b + d && b < y + tall));
     e.style.opacity = spot ? '' : 0;
+    e.style.transition = spot ? '' : 'none'; // what gives way is gone at once
     if (spot) { taken.push([...spot, w, tall]); at(e, ...spot); }
   };
   const right = (e) => chart.x1 - (e.wide ||= e.offsetWidth) - 2;
@@ -1034,7 +1162,9 @@ function markHours() { // names on the chart follow its lines
   put(six, [[right(six), y6], [near, y6]]);
   ticks.forEach((e, i) => { const v = [10, 20][i]; if (v < chart.max.v - 1) put(e, [[chart.x0 + 2, chart.Y(v) - 7 * k], [chart.x0 + 2, chart.Y(v) + 2]]); else e.style.opacity = 0; });
   const n = later(new Date().toISOString());
-  if (n >= 0 && n <= scene.last) put(nowAt, [[chart.X(n) + 5, chart.top.v + 3], [chart.X(n) + 5, chart.top.v + 20]]); else nowAt.style.opacity = 0;
+  const from = chart.X(n) + 5;
+  const x_ = chart.X(t) > from - 5 && chart.X(t) < from + (nowAt.wide ||= nowAt.offsetWidth) + 4 ? chart.X(t) + 7 : from; // not under the line of the hour
+  if (n >= 0 && n <= scene.last) put(nowAt, [[x_, chart.top.v + 3], [x_, chart.top.v + 20]]); else nowAt.style.opacity = 0;
   if (S.other) { // the second place's name on its own line
     const o = S.other.m.stats;
     const w = (two.wide ||= two.offsetWidth);
@@ -1059,7 +1189,7 @@ function beat(at) {
   const turned = t !== beat.t;
   const moving = anyMoving();
   if (turned || moving) keepStorm();
-  if (!under || under.before()) scene.draw(dt / 1000, { blowing: clock.moving, idle: !moving && !under?.busy() });
+  if (!under || under.before(dt / 1000)) scene.draw(dt / 1000, { blowing: clock.moving, idle: !moving && !under?.busy() });
   under?.draw(dt / 1000);
   chart.draw(dt / 1000, { t, now: S.runs ? later(new Date().toISOString()) : -1, living: clock.moving });
   if (turned || moving || beat.was) { markHours(); if (S.point && turned) { tellPoint(); scene.follows(scene.cam); } }
@@ -1080,6 +1210,9 @@ const lends = { // what the fourth depth needs of this page
   place: () => { const [id, name, lat, lon] = placeById(S.place) ?? placeById('ha-noi'); return { id, name, lat, lon }; },
   answer: () => S.answer, run: () => S.run, up: () => S.up, free: () => S.clear, touch: () => touch,
   settle: () => scene.aim(scene.goal, true),
+  address, relayer: () => { dress(); sayMap(); },
+  flat: () => scene.weak || scene.skyFailed, // the older painting has its own colours
+  keyOf: (k) => { const flat = scene.weak || scene.skyFailed; return [h('span', { class: flat ? 'key plain' : 'key', 'data-k': k }, ...keyEnds(k, flat))]; },
   setOlder: (on) => { if (on !== !!S.older && (!on || (data.scenario === 'live' && S.runs))) setOlder(on); },
   late: (on) => { late.hidden = !on; },
   count: (list) => { // the runs that stand in gold; null: those that our own rules count
@@ -1091,7 +1224,7 @@ const lends = { // what the fourth depth needs of this page
 };
 window.motKhung = {
   depth: () => S.depth, place: () => S.place, camera: () => scene.cam, step: () => scene.t.v, run: () => (S.run === null ? null : S.run + 1),
-  layer: () => LAYERS[S.layer], busy: () => !ready || waiting > 0 || anyMoving() || scene.rising || (S.depth === 3 ? !under || under.busy() : !!under?.busy()), stop: () => (S.depth === 3 ? S.stop : null), under: () => under, earth: () => under?.earth() ?? null, frames: () => count,
+  layer: () => LAYERS[S.layer], busy: () => !ready || waiting > 0 || flying() || !!knock || anyMoving() || scene.rising || (S.depth === 3 ? !under || under.busy() : !!under?.busy()), stop: () => (S.depth === 3 ? S.stop : null), under: () => under, earth: () => under?.earth() ?? null, frames: () => count,
   storm: () => { const s = scene.kind === 'wind' ? scene.storm3 : null; return { centre: s ? [latOf(s.y), s.x] : null }; },
   cloud: (on) => { scene.sky?.bare(!on); return !!scene.sky; },
 };
@@ -1102,6 +1235,7 @@ async function openAddress() {
   S.place = v.place ?? S.place;
   if (S.place) { const p = placeOf(S.place); scene.hx.set(p.x); scene.hy.set(p.y); scene.hon.set(1); }
   await load(S.place);
+  if (v.stop) { await openUnder(); under?.asked(v); }
   if (v.stop && S.depth === 3) goStop(v.stop); else go({ depth: v.depth, pick: false, stop: v.stop ?? 1 });
   openView(v);
 }
@@ -1125,6 +1259,8 @@ async function openAddress() {
   showPanel();
   place_(true);
   if (asked && asked.depth < 3) address();
+  if (asked?.depth === 3) await openUnder();
+  if (asked?.depth === 3) under?.asked(asked);
   if (asked?.depth === 3) go({ depth: 3, pick: false, stop: asked.stop });
   when.wide = when.el.offsetWidth;
   scene.dirty = scene.veilDirty = true;

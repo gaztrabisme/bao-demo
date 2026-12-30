@@ -174,7 +174,16 @@ export class Chart {
         ctx.stroke();
       });
     }
-    if (m > 0.01 && this.bend.v > 0.6) for (const [k, i] of this.near) this.stormMark(ctx, this.X(i), this.at(ys[k], i), m * dim * (this.depth === 1 ? 0.85 : 1), this.x1 - this.x0 > 600 ? 10 : 7.5);
+    if (m > 0.01 && this.bend.v > 0.6) {
+      const small = this.x1 - this.x0 <= 600;
+      const put = []; // on a small chart one sign stands for those that would lie over it
+      for (const [k, i] of this.near) {
+        const [x, y] = [this.X(i), this.at(ys[k], i)];
+        if (small && put.some(([a, b]) => Math.hypot(a - x, b - y) < 10.5)) continue;
+        put.push([x, y]);
+        this.stormMark(ctx, x, y, m * dim * (this.depth === 1 ? 0.85 : 1), small ? 8 : 10);
+      }
+    }
     if (this.other && this.twoOn.v > 0.01) { // the second place, in its own colour
       const o = this.other;
       band(o.p90, o.p10, TWO, 0.22 * this.twoOn.v * M);

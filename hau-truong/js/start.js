@@ -15,7 +15,7 @@ const nb = (t) => t.replaceAll('_', '\u00a0');
 const steps = (run, now) => [
   { at: 0, name: 'Giờ gốc của lượt tính', says: 'trạng thái khí quyển tại mốc này', up: true },
   { at: 5 + 40 / 60, name: 'ECMWF giao bản phân tích', says: 'theo lịch thường ngày', up: false },
-  { at: 6 + 50 / 60, name: 'Google công bố 64 lần tính', says: 'theo lịch, sớm muộn 15 phút', up: true },
+  { at: 6 + 50 / 60, name: 'Google công bố 64 lượt chạy', says: 'theo lịch, sớm muộn 15 phút', up: true },
   { at: (now - Date.parse(run.init)) / HOUR, name: 'Bây giờ', says: 'lúc bạn mở trang', up: true, real: true },
 ].filter((e) => !still || !e.real);
 const clock = (run, hours) => { const t = Date.parse(run.init) + hours * HOUR; return still ? fmt.time(t) : `${fmt.time(t)}, ${fmt.date(t)}`; };
@@ -81,10 +81,10 @@ export function mountStart(el, ctx) {
     h('div', { class: 'split wide-left' },
       h('div', { class: 'read' },
         h('p', {}, 'Muốn tính thời tiết ngày mai thì phải biết thời tiết lúc này, ở mọi nơi và mọi độ cao. Không trạm nào, vệ tinh nào thấy hết được. ECMWF, trung tâm dự báo của châu Âu, gom quan trắc trong 8 giờ rồi dựng thành một bức tranh khí quyển trọn vẹn, gọi là ', h('b', {}, 'bản phân tích'), ' (analysis).'),
-        h('p', {}, `WeatherNext\u00a02 không đọc quan trắc. Nó chỉ nhận hai bức tranh như thế, cách nhau 6\u00a0giờ, rồi tính tiếp. ${ctx.example ? 'Ở lượt tính thật, cả' : 'Cả'} 64 lần tính đều bắt đầu từ cùng hai bức tranh ấy.`)),
+        h('p', {}, `WeatherNext\u00a02 không đọc quan trắc. Nó chỉ nhận hai bức tranh như thế, cách nhau 6\u00a0giờ, rồi tính tiếp. ${ctx.example ? 'Ở lượt tính thật, cả' : 'Cả'} 64 lượt chạy đều bắt đầu từ cùng hai bức tranh ấy.`)),
       h('p', { class: 'slip not-input', test: 'not-input' }, NOT_INPUT)),
     h('figure', { class: 'figure clocked' }, h('h3', {}, still ? 'Theo lịch thường ngày' : 'Từ lúc quan trắc đến lúc bạn đọc'), line, note,
-      h('p', { class: 'small read' }, 'Riêng phần tính bằng AI rất ngắn: một lần tính 15 ngày mất chưa đến một phút trên một con chip TPU v5p của Google. Phần lớn thời gian là chờ quan trắc, dựng bản phân tích và chuyển số liệu (suy ra từ các mốc giờ này).')),
+      h('p', { class: 'small read' }, 'Riêng phần tính bằng AI rất ngắn: một lượt chạy 15 ngày mất chưa đến một phút trên một con chip TPU v5p của Google. Phần lớn thời gian là chờ quan trắc, dựng bản phân tích và chuyển số liệu (suy ra từ các mốc giờ này).')),
     h('div', { class: 'split wide-right' },
       h('div', { class: 'read' }, h('h3', {}, 'Vệ tinh góp vào bao nhiêu'),
         h('p', {}, 'Từ ảnh vệ tinh, máy theo dõi mây và hơi nước trôi đi để suy ra gió (atmospheric motion vectors). ECMWF nhận rất nhiều số liệu gió như thế nhưng chỉ dùng chưa tới 1%.'),

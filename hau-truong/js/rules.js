@@ -13,8 +13,8 @@ const LIMITS = [
   ['gio', 'level6', 'Gió từ mức nào thì tính là mạnh', 5, 25, 0.1, (v) => fmt.unit(v, 1, 'm/s'), 'trang dùng 10,8 m/s, tức cấp 6'],
   ['xa', 'near_km', 'Tâm bão trong tầm nào thì gió tính là do bão', 100, 1000, 25, (v) => fmt.unit(v, 0, 'km'), 'trang dùng 500 km'],
   ['gan', 'pass_km', 'Tâm bão vào gần tới đâu thì tính là đi qua', 25, 400, 5, (v) => fmt.unit(v, 0, 'km'), 'trang dùng 120 km'],
-  ['co', 'some', 'Bao nhiêu phần trăm số lần thì nói “có thể”', 0.02, 0.5, 0.01, pct, 'trang dùng 10%'],
-  ['nhieu', 'many', 'Bao nhiêu phần trăm số lần thì nói “nhiều khả năng”', 0.1, 1, 0.01, pct, 'trang dùng 50%'],
+  ['co', 'some', 'Bao nhiêu phần trăm số lượt thì nói “có thể”', 0.02, 0.5, 0.01, pct, 'trang dùng 10%'],
+  ['nhieu', 'many', 'Bao nhiêu phần trăm số lượt thì nói “nhiều khả năng”', 0.1, 1, 0.01, pct, 'trang dùng 50%'],
 ];
 
 // The 95% Wilson interval: how far the count may lie from what endless draws of the same model would give.
@@ -37,18 +37,18 @@ const asks = (reply, name) => {
   const r = reply.rules;
   const wind = fmt.unit(r.level6, 1, 'm/s');
   const six = r.level6 === 10.8 ? `gió cấp${nb}6 (${wind}) trở lên` : `gió từ ${wind} trở lên`;
-  const times = (n) => h('b', {}, `${n}${nb}lần`);
+  const times = (n) => h('b', {}, `${n}${nb}lượt`);
   const month = fmt.parts(Date.now()).m;
   return {
     down: ['Có lượt tính nào dùng được không?', null, 'Có', 'Không có'],
     stale: ['Lượt tính đã cũ quá 30 giờ chưa?', null, 'Chưa', 'Quá rồi'],
-    likely: ['Có đủ số lần để nói “nhiều khả năng” không?', `Trong 3 ngày tới, đếm riêng hai thứ ở ${name} rồi lấy số lớn hơn, không gộp lại.`, null, null,
+    likely: ['Có đủ số lượt để nói “nhiều khả năng” không?', `Trong 3 ngày tới, đếm riêng hai thứ ở ${name} rồi lấy số lớn hơn, không gộp lại.`, null, null,
       h('ul', { class: 'two small' }, h('li', {}, `Có ${six} khi tâm bão ở trong vòng ${fmt.unit(r.near_km, 0, 'km')}: `, times(reply.n6)),
         h('li', {}, `Có tâm bão đi qua trong vòng ${fmt.unit(r.pass_km, 0, 'km')}: `, times(reply.nc)))],
     possible: ['Vậy có đủ để nói “có thể” không?', 'Vẫn số vừa đếm, nhưng ngưỡng thấp hơn.'],
     early: ['Ngày thứ 4 và thứ 5 thì sao?', 'Cùng cách đếm, cho hai ngày cuối.'],
-    far: ['Có tâm bão nào ở chỗ khác không?', 'Đếm số lần có tâm bão tồn tại ít nhất 24 giờ trong vùng tìm, dù không tới đây. Bão ở phía đông 115°Đ không nằm trong số này.'],
-    windy: ['Không bão, nhưng gió có mạnh không?', `Đếm số lần ${name} có ${six} trong 3 ngày tới.${month >= 10 || month <= 4 ? ' Mùa này thường là gió mùa đông bắc.' : ''}`],
+    far: ['Có tâm bão nào ở chỗ khác không?', 'Đếm số lượt có tâm bão tồn tại ít nhất 24 giờ trong vùng tìm, dù không tới đây. Bão ở phía đông 115°Đ không nằm trong số này.'],
+    windy: ['Không bão, nhưng gió có mạnh không?', `Đếm số lượt ${name} có ${six} trong 3 ngày tới.${month >= 10 || month <= 4 ? ' Mùa này thường là gió mùa đông bắc.' : ''}`],
     quiet: ['Không câu nào ở trên đúng.', 'Vậy thì chưa thấy bão hay gió mạnh. Câu này chỉ nói về gió, không nói về mưa.'],
   };
 };
@@ -74,7 +74,7 @@ function strokes() {
     return s('path', { d: `M${(x + a).toFixed(1)} ${y}q${c.toFixed(1)} 17 ${(b - a).toFixed(1)} 34` });
   });
   const svg = s('svg', { class: 'strokes', viewBox: '0 0 640 184', role: 'img' }, marks);
-  return { svg, light(list, of) { const on = new Set(list); marks.forEach((m, i) => { m.setAttribute('class', on.has(i) ? 'on' : ''); m.style.display = i < of ? '' : 'none'; }); svg.setAttribute('aria-label', list.length ? `${list.length} nét mực tím trong ${of} nét: lần ${list.map((k) => k + 1).join(', ')}.` : `${of} nét, không có nét mực tím nào.`); } };
+  return { svg, light(list, of) { const on = new Set(list); marks.forEach((m, i) => { m.setAttribute('class', on.has(i) ? 'on' : ''); m.style.display = i < of ? '' : 'none'; }); svg.setAttribute('aria-label', list.length ? `${list.length} nét mực tím trong ${of} nét: lượt ${list.map((k) => k + 1).join(', ')}.` : `${of} nét, không có nét mực tím nào.`); } };
 }
 
 export function mountRules(el, ctx) {
@@ -85,14 +85,16 @@ export function mountRules(el, ctx) {
     box?.scrollIntoView({ block: 'start', behavior: ctx.reducedMotion ? 'instant' : 'smooth' });
     box?.querySelector('input').focus({ preventScroll: true });
   } }, 'thử kéo');
-  const asked = h('p', {}, 'Dưới đây là các câu hỏi, với số đếm của lượt này. Mấy cái ngưỡng là do chúng tôi chọn. Bạn ', toLimits, ' xem câu trả lời đổi lúc nào; trang chính không đổi theo.');
+  const asked = h('p', {}, 'Dưới đây là các câu hỏi, với số đếm của bản dự báo này. Mấy cái ngưỡng là do chúng tôi chọn. Bạn ', toLimits, ' xem câu trả lời đổi lúc nào; trang chính không đổi theo.');
   const centre = h('p', { class: 'small read aside' }, h('b', {}, '“Tâm bão”'), ' ở đây là chỗ áp suất thấp hơn xung quanh ít nhất 4 hPa và không quá 1004 hPa, kéo dài từ 24 giờ. Nó gồm cả áp thấp nhiệt đới, nên chưa chắc là bão theo cách gọi chính thức (từ cấp 8). Trang chỉ tìm trong vùng từ 8 đến 22 độ vĩ bắc, từ 103 đến 115 độ kinh đông.');
   const intro = h('div', { class: 'split wide-left' }, h('div', { class: 'read' },
-    h('p', {}, 'Từ 64 lần tính đến một câu trả lời không có gì bí ẩn: chỉ là đếm, rồi hỏi lần lượt vài câu. Câu nào đúng trước thì dừng ở đó.'), asked), centre);
+    h('p', {}, 'Từ 64 lượt chạy đến một câu trả lời không có gì bí ẩn: chỉ là đếm, rồi hỏi lượt lượt vài câu. Câu nào đúng trước thì dừng ở đó.'), asked), centre);
   const { lend } = ctx; // the living map: it is told of every count (`counted`) and lays the parts out itself (`laid`)
   if (!lend) el.append(intro, body);
   let ticket = 0;
-  let mine = {}; // the limits the reader has moved
+  // the limits the reader has moved; from an address only those that a slider here can show
+  const valid = (list) => Object.fromEntries(LIMITS.flatMap(([id, , , min, max]) => { const v = Number(list?.[id]); return list?.[id] !== undefined && v >= min && v <= max ? [[id, String(v)]] : []; }));
+  let mine = valid(lend?.limits?.());
   let place = ctx.province; // the place of every number that is shown
   const question = () => ({ province: place.id, scenario });
   const whole = (text) => text.replaceAll(place.name, place.name.replaceAll(' ', nb)); // a name is not broken over two lines
@@ -185,7 +187,7 @@ export function mountRules(el, ctx) {
         if (now === ticket) body.classList.remove('asking');
       }, wait);
     }
-    const runs = `lần tính${ctx.example ? ' giả định' : ''}`;
+    const runs = `lượt chạy${ctx.example ? ' giả định' : ''}`;
     // the number the answer rests on, and what it counts
     const share = (r) => {
       if (r.state === 'early') return [r.nLater, `${runs}, cho ngày thứ 4 và 5. Đếm riêng gió mạnh do bão và tâm bão đi qua, rồi lấy số lớn hơn.`];
@@ -200,20 +202,20 @@ export function mountRules(el, ctx) {
     const chance = (r) => {
       const [n] = share(r);
       const model = n === 0 || n === r.members ? 'Đó không phải là' : 'Đó là chuyện trong mô hình, không phải'; // `luck` has named the model already
-      return `Chỉ tính ${r.members} lần thì có phần may rủi. Nếu tính mãi, tỉ lệ này có lẽ ${luck(n, r.members)}. ${model} xác suất ${r.state === 'windy' ? 'có gió mạnh ở' : 'bão tới'} nhà bạn.`;
+      return `Chỉ tính ${r.members} lượt thì có phần may rủi. Nếu tính mãi, tỉ lệ này có lẽ ${luck(n, r.members)}. ${model} xác suất ${r.state === 'windy' ? 'có gió mạnh ở' : 'bão tới'} nhà bạn.`;
     };
     // The main page may say “cấp 8 trở lên” though next to no forecast has that wind here: then the level comes from the
     // pressure at the centre. It is asked for only where this can be, and holds for our own limits only.
     let deep = false;
     const needsWord = (r) => ['likely', 'possible'].includes(r.state) && r.n8 < r.ours.some * r.members;
     if (r0.sameAsOurs && needsWord(r0)) request('/api/answer', question()).then((a) => a.json()).then((a) => { deep = a.run === r0.run && a.level === '8+'; if (deep && shown) say(shown); }).catch(() => {});
-    const EIGHT = `Mức “cấp${nb}8${nb}trở${nb}lên” trên trang chính lấy từ áp suất ở tâm bão: trong ít nhất một nửa số lần tâm bão đi qua gần, áp suất xuống tới 995${nb}hPa hoặc thấp hơn.`;
+    const EIGHT = `Mức “cấp${nb}8${nb}trở${nb}lên” trên trang chính lấy từ áp suất ở tâm bão: trong ít nhất một nửa số lượt tâm bão đi qua gần, áp suất xuống tới 995${nb}hPa hoặc thấp hơn.`;
     let shown = null;
     function say(r) {
       const trying = !r.sameAsOurs;
       const own = mate(r) ? share(r0) : [r.our.n, `${runs}, số lớn hơn trong hai cách đếm.`];
       list.replaceChildren(...path(r));
-      lend?.counted(r);
+      lend?.counted(r, { ...mine });
       shown = r;
       verdict(slip, trying ? 'Luật bạn đang thử' : 'Luật của trang', trying ? r.headline : r.our.headline, share(r), r.members, chance(r));
       slip.classList.toggle('trying', trying);
@@ -223,8 +225,8 @@ export function mountRules(el, ctx) {
       echo.replaceChildren(...(trying ? [h('span', {}, h('span', { class: 'who' }, 'Luật bạn đang thử: '), h('b', {}, whole(r.headline)), ` ${share(r)[0]}${nb}trên${nb}${r.members}.`),
         h('span', { class: 'small page-rule' }, `Luật của trang: ${own[0]}${nb}trên${nb}${r.members}. ${whole(r.our.headline)}`)] : ['Kéo một thanh: câu trả lời theo luật của bạn hiện ngay ở đây.']));
       marks.light(r.counted, r.members);
-      legend.textContent = `Mỗi nét là một lần tính, từ lần 1 đến lần 64. Nét mực tím là lần được đếm${trying ? ' theo luật bạn đang thử' : ''}.`;
-      counts.textContent = `Về bão, ${trying ? 'vẫn' : 'trang'} đếm riêng hai thứ rồi lấy số lớn hơn: ${r.n6} lần có gió mạnh khi bão ở gần, ${r.nc} lần có tâm bão đi qua. ${r.n8 ? `Trong ${r.n8} lần, gió bão từ` : 'Không lần nào có gió bão từ'} cấp${nb}8 trở lên.${deep && !trying ? ` ${EIGHT}` : ''}`;
+      legend.textContent = `Mỗi nét là một lượt chạy, từ lượt 1 đến lượt 64. Nét mực tím là lượt được đếm${trying ? ' theo luật bạn đang thử' : ''}.`;
+      counts.textContent = `Về bão, ${trying ? 'vẫn' : 'trang'} đếm riêng hai thứ rồi lấy số lớn hơn: ${r.n6} lượt có gió mạnh khi bão ở gần, ${r.nc} lượt có tâm bão đi qua. ${r.n8 ? `Trong ${r.n8} lượt, gió bão từ` : 'Không lượt nào có gió bão từ'} cấp${nb}8 trở lên.${deep && !trying ? ` ${EIGHT}` : ''}`;
       counts.hidden = !(r.n6 || r.nc);
       back.disabled = !trying;
       body.classList.remove('asking');
@@ -233,7 +235,7 @@ export function mountRules(el, ctx) {
     body.replaceChildren(
       h('div', { class: 'decide' }, list,
         h('div', { class: 'slip sum' }, slip, h('div', { class: 'tallies' }, marks.svg, legend, counts), ours,
-          h('p', { class: 'small luck' }, h('b', {}, 'Đây không phải toàn bộ sai số.'), ` Khoảng may rủi tính theo công thức Wilson 95%, như thể 64 lần hoàn toàn độc lập. ${ctx.example ? 'Ở lượt tính thật, 64 lần' : 'Thật ra chúng'} đến từ bốn mạng, nên khoảng thật có thể rộng hơn. Nó chỉ cho biết tính 64 lần có đủ nhiều không. Không nói mô hình đúng hay sai.`)),
+          h('p', { class: 'small luck' }, h('b', {}, 'Đây không phải toàn bộ sai số.'), ` Khoảng may rủi tính theo công thức Wilson 95%, như thể 64 lượt hoàn toàn độc lập. ${ctx.example ? 'Ở lượt tính thật, 64 lượt' : 'Thật ra chúng'} đến từ bốn mạng, nên khoảng thật có thể rộng hơn. Nó chỉ cho biết tính 64 lượt có đủ nhiều không. Không nói mô hình đúng hay sai.`)),
         h('div', { class: 'limits', id: 'thu-nguong' }, h('div', { class: 'limits-head' }, h('h3', {}, 'Thử đổi ngưỡng'), back), echo, h('div', { class: 'limits-rows' }, sliders.map((x) => x.row)), wrong)),
       h('p', { class: 'small read' }, numbersOf(ctx), ` ${note(ctx)} Vạch đứng là ngưỡng, thanh sáng là số đếm được, đoạn mảnh có hai đầu chặn là khoảng may rủi.`));
     if (lend) lend.laid({ list, slip, ours, counts, legend, echo, wrong, back, strokes: marks.svg, rows: sliders.map((x) => x.row), luck: body.querySelector('.luck'), whence: body.querySelector(':scope > .read'), centre, intro: intro.querySelector('p'), asked });
@@ -243,6 +245,7 @@ export function mountRules(el, ctx) {
   return {
     body, setProvince() { first(); },
     state: () => (Object.keys(mine).length ? { ...mine } : null), // for the way back to this page
+    limits(list) { mine = valid(list); first(); }, // of an address
     restore(s) { mine = { ...s }; first(); },
   };
 }
